@@ -43,22 +43,42 @@ cycle and exit safely.
 Do NOT use when the user just wants a single triage pass — use `pr-maintainer`
 directly instead.
 
+## ⚠️  MANDATORY: Exit Condition Required (Non-Negotiable)
+
+**No loop may be started without an explicit, verifiable exit condition.**
+
+This is a hard requirement. Before spawning any scheduled pr_monkey, you MUST:
+
+1. **Confirm the exit condition is defined** — the loop blueprint's `stopRules`
+   must contain at least one reachable, verifiable stop rule.
+2. **Confirm the user has seen and agreed to the exit condition** — explicitly
+   present it to the user and get verbal confirmation ("yes", "looks good",
+   "proceed") before starting the loop.
+3. **If the user cannot or will not specify an exit condition, do NOT start
+   the loop.** Surface the blocker clearly: "I cannot start a recurring loop
+   without an exit condition. Please tell me when this loop should stop — for
+   example: after 3 quiet cycles, after the PR is merged, or after N cycles."
+
+Violating this rule means an agent loop runs indefinitely, consuming tokens
+and API calls with no termination signal. This is never acceptable.
+
 ## Pre-flight (do once, at main level, before starting the loop)
 
-1. **Tooling**: confirm `gh` is installed and `gh auth status` succeeds for the
+1. **Exit condition check** — confirm the mandatory requirement above is met.
+2. **Tooling**: confirm `gh` is installed and `gh auth status` succeeds for the
    target repo (see `pr-maintainer` tooling rule). If either is broken, stop and
    surface exact setup instructions for the user.
-2. **Resolve the target PR**:
+3. **Resolve the target PR**:
    - explicit PR number/URL argument, OR
    - the open PR for the current branch: `gh pr view --json number,url,state`
-3. **If no open PR exists**, create one first using the `create-pr` skill.
-4. **Seed state**: initialize the loop-state file (see State Model) with
+4. **If no open PR exists**, create one first using the `create-pr` skill.
+5. **Seed state**: initialize the loop-state file (see State Model) with
    `quietCycles=0`, empty `handledThreadIds`/`inProgressThreadIds`, and capture
    the PR's current thread inventory so pre-existing feedback is NOT later
    double-counted as "new" (mark the already-present thread ids as handled).
-5. **Save the loop blueprint** via `loop_designer({ action: "save", ... })`
+6. **Save the loop blueprint** via `loop_designer({ action: "save", ... })`
    using the blueprint fields below.
-6. **Spawn the recurring pr_monkey** with `schedule: "3m"`, `run_in_background: true`.
+7. **Spawn the recurring pr_monkey** with `schedule: "3m"`, `run_in_background: true`.
 
 ## Loop Blueprint
 
@@ -111,7 +131,13 @@ Sent to the pr_monkey agent on every 3-minute firing (replace `<owner>`,
 You are running ONE cycle of the PR-maintainer loop for PR <owner>/<repo>#<pr>.
 
 Load loop state: .pr-maintainer-loop/<owner>__<repo>__<pr>.json
-If the file is missing or you cannot read gh auth, STOP this cycle and surface
+
+0. **Check state file exists.** If the file is missing:
+   - This means a previous cycle already cleaned up after reaching a stop condition.
+   - Log a checkpoint: `loop_designer({ action: "checkpoint", progress: "SKIPPED: state file gone, loop already terminated" })`
+   - Exit immediately. Do NOT do any work, do NOT touch quietCycles.
+
+If the file exists but you cannot read gh auth, STOP this cycle and surface
 setup instructions — do NOT increment quietCycles.
 
 Run this cycle, in strict order:
@@ -171,14 +197,25 @@ Run this cycle, in strict order:
 9. Checkpoint the loop: loop_designer({ action: "checkpoint",
    progress: "cycle N: newActionable=X quiet=Y inProgress=Z handledBatch=all-visible" }).
 
-10. STOP RULES — if ANY is true, terminate the loop and stop the scheduler:
+10. STOP RULES — if ANY is true, proceed to step 11 (Cleanup):
    - quietCycles >= 3  →  3 consecutive quiet cycles, PR is calm. PRIMARY STOP.
    - PR is merged or closed  →  no maintenance left.
    - gh auth broken 2 cycles in a row  →  needs human setup.
    - cycleCount >= 20  →  runaway guardrail, escalate to commander.
    - scope drift / destructive command / secret access requested  →  escalate.
 
-11. If not stopping, do nothing else — the scheduler fires the next cycle in 3m.
+11. CLEANUP ON EXIT — perform ALL of the following:
+    a. Delete the state file: `rm -f .pr-maintainer-loop/<owner>__<repo>__<pr>.json`
+    b. Delete the parent directory if empty: `rmdir .pr-maintainer-loop/ 2>/dev/null; true`
+    c. Checkpoint the loop as terminated:
+       `loop_designer({ action: "checkpoint", progress: "TERMINATED: reason=<stop rule triggered>" })`
+    d. Report the final summary to commander: PR url, total cycles run, final thread ledger,
+       and which stop rule triggered.
+
+    After cleanup, the next scheduled firing will find no state file and stop itself
+    (per step 0: missing state file → STOP). No further cycles will do work.
+
+12. If NOT stopping, do nothing else — the scheduler fires the next cycle in 3m.
 
 NEVER:
 - merge the PR without explicit human consent
@@ -222,6 +259,21 @@ strategy if:
 - ⛔ `cycleCount >= 20` → runaway guardrail, surface to commander.
 - ⛔ Scope drift / destructive command / secret access → escalate immediately.
 
+### Cleanup on Exit
+
+When ANY stop rule triggers, the cycle **must** clean up before exiting:
+
+1. **Delete the state file** — `rm -f .pr-maintainer-loop/<owner>__<repo>__<pr>.json`
+2. **Remove the parent directory** if empty — `rmdir .pr-maintainer-loop/ 2>/dev/null; true`
+3. **Checkpoint termination** — `loop_designer({ action: "checkpoint", progress: "TERMINATED: <reason>" })`
+4. **Report to commander** — PR url, total cycles, final thread state, which stop rule triggered
+
+This ensures:
+- No stale state files litter the repo
+- The next scheduled firing finds no state file and exits harmlessly (per iteration prompt step 0)
+- The loop blueprint is marked as terminated in the loop_designer history
+- Commander has a clear final summary
+
 ### Risks / Guardrails
 
 - **Never auto-merge.** Final merge is always a human decision.
@@ -236,6 +288,10 @@ strategy if:
 - **State file is the only memory** across fresh-context firings — always write
   it before ending the cycle; if a cycle crashes mid-write, the next cycle
   re-runs enumeration and reconciles.
+- **Cleanup is the last thing before exit** — once stop rules trigger, the cycle
+  deletes the state file and checkpoints termination. The next scheduled firing
+  finds no state file and stops itself. This prevents stale state from surviving
+  across restarts or repo clones.
 - **Fix timeline vs 3-minute cadence**: a routed fix batch may take longer than
   3 minutes. Use `activeCycle` as a lock so overlapping scheduled firings do
   not start a second concurrent pass. Threads genuinely still underway live in
