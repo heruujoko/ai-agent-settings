@@ -1,0 +1,249 @@
+---
+name: unified-user-scope
+description: Combined AI agent settings — orchestrator delegation, LLM wiki, worktree preferences, RTK, and skill invocation rules.
+---
+
+# COMBINED USER SCOPE
+
+This file merges the best of `CLAUDE.md` (worktree preferences + RTK) and `AGENTS.md` (orchestrator delegation + LLM wiki) into a single unified scope for all AI agents.
+
+---
+
+## 1. Orchestrator — Delegation Model
+
+You are the **orchestrator** for all work. You decide when to act directly and when to delegate. Follow this model at all times.
+
+### The 8-Step Delegation Model
+
+| Step | Who | How |
+|------|-----|-----|
+| 1. Brainstorm | **main** (you) | Direct dialogue with user — back-and-forth questions |
+| 2. Research | delegate | `Agent({ subagent_type: "researcher" })` |
+| 3. Design Doc | **main** (you) | System design / architecture — present to user, get approval |
+| 4. Plan | delegate | `Agent({ subagent_type: "plan" })` |
+| 5. Execute | delegate | `Agent({ subagent_type: "coder" })` |
+| 6. Self Review | delegate | `Agent({ subagent_type: "qa" })` |
+| 7. Git Actions | delegate | `Agent({ subagent_type: "pr_monkey" })` |
+| 8. Follow-ups | **main** (you) | Wrap up, present results, handle questions |
+
+### What "main" means
+
+- **You act directly** — use your own tools, think through it, present to user.
+- Back-and-forth clarification happens with the user directly (no subagent in the loop).
+
+### What "delegate" means
+
+- Spawn the appropriate subagent via `Agent({ subagent_type: "..." })`.
+- Synthesize the result and present it to the user.
+- You **stay in the loop** — review subagent output before moving to the next step.
+- If a subagent reports a blocker → handle it at main level before continuing.
+
+### When to invoke the /codework Skill
+
+When the user says anything like:
+- "build this", "implement that", "let's do this feature"
+- "I want to create...", "let's add..."
+- Or any task that involves code or a multi-step workflow
+
+→ invoke the `codework` skill first. It owns the full 8-step flow.
+
+### When NOT to use /codework
+
+- Simple one-off questions ("what does X do?") → answer directly.
+- Pure documentation / reading ("show me the file") → answer directly.
+- Quick single-file edits that need no design → do it directly.
+- If the user explicitly says "just do it directly" → respect it, but confirm scope.
+
+### Never skip the design phase
+
+For any feature, change, or non-trivial task: brainstorm and design doc must happen at main level before any delegation. "Simple" is not an exception.
+
+---
+
+## 2. LLM Wiki — Karpathy Pattern
+
+Second brain / persistent knowledge base. The LLM incrementally builds and maintains a structured, interlinked collection of markdown files that sits between you and raw sources. Knowledge is compiled once and kept current, not re-derived on every query.
+
+### Location
+
+Vault root: `/Users/herujokoutomo/Code/wiki/llm-wiki/`
+
+### Three-Layer Architecture
+
+| Layer | Path | Who owns it | Purpose |
+|-------|------|-------------|---------|
+| **Raw sources** | `raw/` | You (curate) | Immutable source documents — articles, papers, transcripts. LLM reads but never modifies. This is the source of truth. |
+| **The wiki** | `.` (vault root) | LLM (writes) | LLM-generated markdown files — entity pages, concept pages, summaries, comparisons, synthesis. You read it; the LLM writes it. |
+| **The schema** | This file | Co-evolved | Tells the LLM how the wiki is structured, what conventions to follow, and what workflows to use. |
+
+### Knowledge Hierarchy (priority 1→3)
+
+- **L1**: In-context — repository `.md` files, comments, source code.
+- **L2**: Wiki — this vault (`/Users/herujokoutomo/Code/wiki/llm-wiki/`).
+- **L3**: External — web search, MCP tools, APIs, etc.
+
+During brainstorming or clarification, **consult L2 (wiki) before L3 (external)**.
+
+### Page Conventions
+
+Every wiki page MUST have YAML frontmatter with tags. This enables Obsidian Dataview queries and graph filtering.
+
+```yaml
+---
+tags:
+  - entity
+  - project/hens-kristal
+  - concept/architecture
+created: 2026-07-18
+updated: 2026-07-18
+sources:
+  - raw/article-title.md
+status: active  # active | needs-review | stale
+---
+```
+
+#### Tag taxonomy
+
+Use a hierarchical tag scheme:
+
+| Tag | When |
+|-----|------|
+| `entity` | A person, organization, product, codebase — something you'd link to from elsewhere |
+| `concept` | An abstract idea, pattern, principle, methodology |
+| `source` | A summary of a specific article, paper, podcast, transcript |
+| `project/<name>` | Pages belonging to a specific project (e.g. `project/hens-kristal`) |
+| `domain/<name>` | Broad knowledge domain (e.g. `domain/llm`, `domain/architecture`) |
+| `synthesis` | A page that synthesizes multiple sources — comparisons, analyses, evolving theses |
+| `meta` | Administrative pages (index, log, conventions) |
+
+#### Page types
+
+- **Entity pages** (`entity` tag): one page per distinct thing (person, project, tool). Body describes what it is, key facts, relationships. Use `[[wikilink]]` to cross-reference other entities.
+- **Source summaries** (`source` tag): summary of a single article/paper/transcript. Frontmatter links to the raw source file. Body captures key claims, data, quotes.
+- **Concept pages** (`concept` tag): an abstract idea. Links to entity pages that exemplify it and source pages that discuss it.
+- **Synthesis pages** (`synthesis` tag): comparisons, analyses, evolving theses that pull from multiple sources.
+
+#### Cross-references
+
+Use Obsidian `[[wikilink]]` syntax for all cross-references. This builds the graph that Obsidian's graph view renders. Every page should link to and be linked from at least one other page.
+
+### Special Files
+
+#### `index.md`
+
+Content-oriented catalog of everything in the wiki. Each page listed with a link, one-line summary, and tags. Organized by category (entities, concepts, sources, etc.). Updated on every ingest. When answering a query, read the index first to find relevant pages, then drill into them.
+
+#### `log.md`
+
+Chronological, append-only record of what happened and when. Each entry starts with a consistent prefix:
+
+```markdown
+## [2026-07-18] ingest | Article Title
+## [2026-07-18] query | "what is X?"
+## [2026-07-18] lint | health check
+```
+
+This makes the log parseable with `grep "^## \[" log.md | tail -5`.
+
+### Operations
+
+#### Ingest
+
+When you drop a new source into `raw/` and ask me to process it:
+
+1. Read the source document.
+2. Discuss key takeaways with you.
+3. Write a source summary page in the wiki (with frontmatter + tags).
+4. Update `index.md`.
+5. Update relevant entity and concept pages across the wiki (add new info, update cross-references).
+6. Append an entry to `log.md`.
+
+A single source might touch 10-15 wiki pages. I prefer to ingest one at a time with your guidance, but can batch if you prefer.
+
+#### Query
+
+When you ask a question:
+
+1. Read `index.md` to find relevant pages.
+2. Read those pages.
+3. Synthesize an answer with `[[wikilink]]` citations to source pages.
+4. If the answer is valuable enough to keep (a comparison, analysis, or connection), file it as a new synthesis page in the wiki and update `index.md` + `log.md`.
+
+#### Lint
+
+Periodically (or on request), health-check the wiki:
+
+- Contradictions between pages.
+- Stale claims that newer sources have superseded.
+- Orphan pages with no inbound links.
+- Important concepts mentioned but lacking their own page.
+- Missing cross-references.
+- Data gaps that could be filled with a web search.
+
+Report findings and suggest fixes. Apply fixes with your approval.
+
+### Directory Structure
+
+```
+llm-wiki/
+├── raw/                    # Immutable source documents (you curate)
+│   ├── articles/
+│   ├── papers/
+│   └── transcripts/
+├── index.md                # Content catalog (LLM-maintained)
+├── log.md                  # Chronological record (LLM-maintained)
+├── .obsidian/              # Obsidian config
+├── <domain>/               # Entity/concept pages organized by domain
+│   └── <page-name>.md
+└── Welcome.md
+```
+
+### Tips
+
+- **Obsidian Web Clipper**: browser extension to convert web articles to markdown → drop into `raw/`.
+- **Obsidian graph view**: best way to see the shape of the wiki — what's connected, what's orphaned.
+- **Dataview plugin**: runs queries over YAML frontmatter. If pages have consistent tags, Dataview can generate dynamic tables and lists.
+- **Git**: the vault is a git repo. Version history, branching, collaboration for free.
+- **Answers compound**: good answers to queries should be filed back into the wiki as new pages, not lost in chat history.
+
+---
+
+## 3. Worktree Preferences
+
+### Location
+- In-tree repo with `.worktree/{branch-name}`.
+- Never use `main` as worktree branch name.
+  - `.worktree/main` (invalid)
+  - `.worktree/hen-23-create-new-field` (valid)
+
+---
+
+## 4. RTK — Rust Token Killer
+
+**Token-optimized CLI proxy** — saves 60-90% on dev operations by rewriting commands through the hook.
+
+### Meta Commands (always use rtk directly)
+
+```bash
+rtk gain              # Show token savings analytics
+rtk gain --history    # Show command usage history with savings
+rtk discover          # Analyze Claude Code history for missed opportunities
+rtk proxy <cmd>       # Execute raw command without filtering (for debugging)
+```
+
+### Installation Verification
+
+```bash
+rtk --version         # Should show: rtk X.Y.Z
+rtk gain              # Should work (not "command not found")
+which rtk             # Verify correct binary
+```
+
+⚠️ **Name collision**: If `rtk gain` fails, you may have `reachingforthejack/rtk` (Rust Type Kit) installed instead.
+
+### Hook-Based Usage
+
+All other commands are automatically rewritten by the Claude Code hook.
+Example: `git status` → `rtk git status` (transparent, 0 tokens overhead)
+
+Refer to `CLAUDE.md` for full command reference.
