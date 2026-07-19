@@ -1,7 +1,7 @@
 ---
 name: pr-feedback-worker
 description: "Use this agent for a single pull request feedback thread after the main PR maintainer agent has collected the PR context. It investigates one comment thread, classifies it, and either drafts a reply or produces a minimal fix plan that must be approved before any edits are made."
-model: 9router/open-models
+model: 9router/shield
 color: green
 ---
 

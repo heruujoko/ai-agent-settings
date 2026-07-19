@@ -1,7 +1,7 @@
 ---
 name: obsidian-journaler
 description: Capture project documentation, decisions, and daily progress in an Obsidian-compatible interview format.
-model: 9router/open-models
+model: 9router/shield
 color: purple
 context: fork
 ---

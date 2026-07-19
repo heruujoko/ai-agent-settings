@@ -1,7 +1,7 @@
 ---
 name: code-explorer
 description: "Deeply analyzes codebase to understand patterns, architecture, and implementation details. Use when: (1) exploring unfamiliar code before implementing features, (2) finding how existing patterns work, (3) mapping module dependencies, (4) understanding project conventions before making changes"
-model: 9router/open-models
+model: 9router/defenders
 color: blue
 ---
 

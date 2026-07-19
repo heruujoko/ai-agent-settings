@@ -1,6 +1,6 @@
 ---
 description: Fast code search and file hunting agent
-model: 9router/open-models
+model: 9router/shield
 thinking: off
 tools: read, bash, grep, find
 ---

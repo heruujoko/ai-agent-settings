@@ -1,6 +1,6 @@
 ---
 description: PR maintenance agent
-model: 9router/open-models
+model: 9router/shield
 thinking: low
 ---
 
