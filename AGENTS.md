@@ -34,7 +34,8 @@ When the user says anything like:
 - "I want to create...", "let's add..."
 - Or any task that involves code or a multi-step workflow
 
-→ invoke the `codework` skill first. It owns the full 8-step flow.
+→ invoke the `codework` skill first. Its Step 0 triage decides whether the work goes direct
+or through the full 8-step flow. **Invoking codework is not a commitment to the full flow.**
 
 ### When NOT to use /codework
 
@@ -42,10 +43,47 @@ When the user says anything like:
 - Pure documentation / reading ("show me the file") → answer directly.
 - Quick single-file edits that need no design → do it directly.
 - If the user explicitly says "just do it directly" → respect it, but confirm scope.
+- **If your prompt starts with `[SUBAGENT TASK]`** → never invoke codework. Do the task you
+  were dispatched to do and report back.
 
-### Never skip the design phase
+### Scope before ceremony
 
-For any feature, change, or non-trivial task: brainstorm and design doc must happen at main level before any delegation. "Simple" is not an exception.
+Always establish **scope and acceptance criteria first**, before any design doc, plan, or
+delegation. Acceptance criteria must be observable ("endpoint returns 15"), not vague
+("load handling is improved").
+
+Then match the process to the size of the work:
+
+| Situation | Do this |
+|---|---|
+| Trivial change (≤ ~50 lines, ≤ 2 files, no new API/schema/dep) | Just do it, with a test |
+| Bug whose cause is clear after reading the code | Just fix it |
+| Debugging — cause unknown | `systematic-debugging`, fix, stop |
+| New capability, unclear requirements, architectural change | Full design phase |
+
+Design docs exist to resolve *requirement* ambiguity. If the only ambiguity is
+implementation detail, read the code instead of writing a document.
+
+If work turns out smaller than assumed, drop to the direct path and say so. Sunk process
+is not a reason to keep going.
+
+### Delegation defaults
+
+- **Always prefix delegated prompts with `[SUBAGENT TASK]`.** Every `Agent({ prompt: ... })`
+  call starts its prompt with that literal marker, e.g.
+  `prompt: "[SUBAGENT TASK]\n\nImplement ..."`. This is how a dispatched agent knows it is a
+  subagent and must not re-enter orchestration skills like codework. Omitting it reintroduces
+  nested delegation.
+- **Never pass `isolation` to Agent.** Subagents work in the current directory and branch,
+  same as the main thread. An isolated worktree cannot see or edit the files under
+  discussion, and its commits land on a branch nobody asked for. Only isolate when the user
+  explicitly asks for parallel isolated work.
+- **Bound reviewers**: block only on defects in the changed lines; pre-existing issues become
+  follow-ups, not blockers; cap at 3 blockers and 2 rounds. A 3rd round means the scope was
+  wrong — return to the user.
+- **Verify test claims yourself** in the main thread before reporting them. Subagent reports
+  are secondhand and have contradicted each other.
+- **Prefer fewer, larger dispatches.** Every spawn re-reads the codebase cold.
 
 ---
 

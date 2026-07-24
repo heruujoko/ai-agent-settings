@@ -5,6 +5,18 @@ description: "Use when the user asks to build, implement, create, or add any fea
 
 # codework — Full Delivery Skill
 
+<SUBAGENT-STOP>
+**If your task prompt begins with `[SUBAGENT TASK]`, STOP. Do not run this skill.**
+That marker means a parent thread dispatched you to do one specific piece of work.
+Do that work and report back.
+
+Also stop if — marker or not — you were dispatched as a subagent to execute a specific task.
+The marker is a reliable positive signal; its absence does not prove you are the main thread.
+
+codework is an orchestration flow. Running it inside a subagent spawns nested delegation,
+re-derives context the parent already has, and duplicates the parent's work.
+</SUBAGENT-STOP>
+
 ## When to Use
 
 Invoke `codework` when the user asks to:
@@ -14,10 +26,87 @@ Invoke `codework` when the user asks to:
 
 **Do NOT use** for simple one-off questions, file reads, quick edits, or documentation-only tasks.
 
+---
+
+## Step 0 — TRIAGE (You — Main). MANDATORY. DO THIS FIRST.
+
+Never enter the 8-step flow without triaging. Read enough code to know what the change
+actually touches, then write out — in your reply to the user, before any delegation:
+
+1. **Scope** — the files and functions the change touches.
+2. **Acceptance criteria** — the observable condition that means done. One or two lines.
+   ("POST /x returns 15 for initial 12 + load 3" — not "load handling is improved.")
+3. **Route** — which lane below, and why.
+
+### Routing table
+
+| Signal | Route |
+|---|---|
+| Bug with a known symptom; fix is understood after reading the code | **DIRECT** |
+| Debugging — cause not yet known | **DEBUG** — `systematic-debugging`, fix, stop |
+| Trivial change: ≤ ~50 lines, ≤ 2 files, no new API/schema/dependency | **DIRECT** |
+| You already have enough context to write the fix now | **DIRECT** |
+| New feature, new capability, or unclear requirements | **FULL FLOW** |
+| Multi-component, architectural, or breaking change | **FULL FLOW** |
+
+**DIRECT lane:** state scope + acceptance criteria, make the change, add or update one test,
+run it, report. No design doc. No plan file. No delegation. At most **one** review pass, and
+only if the change is risky. Then stop.
+
+Ambiguity about *requirements* justifies the full flow. Ambiguity about *implementation*
+does not — read the code.
+
+If you find yourself in the full flow for something that turned out trivial, say so and
+drop to DIRECT. Sunk process is not a reason to continue.
+
+---
+
+## Delegation Rules (apply to every Agent call in this skill)
+
+**Always prefix the prompt with `[SUBAGENT TASK]`.** Every `Agent({ prompt: ... })` call in
+this skill — and anywhere else you delegate — starts its prompt with that literal marker:
+
+```javascript
+Agent({
+  subagent_type: "coder",
+  prompt: "[SUBAGENT TASK]\n\nImplement ...",
+})
+```
+
+This is what lets the dispatched agent detect it is a subagent and refuse to re-enter
+codework. Skipping the prefix reintroduces nested delegation. Every prompt template below
+already includes it — keep it there.
+
+**Never pass `isolation`.** Subagents work in the current directory on the current branch,
+same as the main thread. An isolated worktree means the agent cannot see or edit the files
+you are working on, and its commits land on a branch you did not ask for. Only use isolation
+when the user explicitly asks for parallel isolated work.
+
+**Bound every review prompt.** A reviewer without limits will keep finding things:
+
+> Block only on defects in the lines this change touched. Pre-existing issues, unrelated
+> tech debt, and speculative hardening → list as follow-ups, do not block. Return APPROVED
+> or at most 3 blockers, each with file:line and a failure scenario.
+
+**Two review rounds maximum.** If round 2 raises new concerns outside the approved scope,
+record them as follow-ups and move on. A third round means the scope was wrong — go back
+to the user, don't keep reviewing.
+
+**Verify claims yourself.** Run the test suite in the main thread before telling the user
+tests pass. Subagent reports are secondhand and have contradicted each other.
+
+**Prefer fewer, larger dispatches.** Each spawn re-reads the codebase cold. Related work
+belongs in one agent, not five.
+
 ## The 8-Step Flow
+
+Only after Step 0 routes to **FULL FLOW**.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
+│  0. TRIAGE       →  YOU. Scope + acceptance criteria + route │
+│     DIRECT / DEBUG → do it now, skip everything below       │
+│                        ↓ (only if FULL FLOW)                 │
 │  1. BRAINSTORM   →  YOU (main orchestrator)                  │
 │     Back-and-forth with user to understand intent           │
 │                        ↓                                     │
@@ -75,7 +164,8 @@ Spawn a researcher subagent:
 ```javascript
 Agent({
   subagent_type: "researcher",
-  prompt: "Investigate the codebase for context relevant to this task:\n\n" +
+  prompt: "[SUBAGENT TASK]\n\n" +
+    "Investigate the codebase for context relevant to this task:\n\n" +
     "Topic: [from brainstorming/design doc]\n\n" +
     "Your job:\n" +
     "1. Read the design doc at docs/plans/[latest].md\n" +
@@ -123,7 +213,8 @@ Spawn a plan subagent:
 ```javascript
 Agent({
   subagent_type: "plan",
-  prompt: "Create a step-by-step implementation plan based on this design doc:\n\n" +
+  prompt: "[SUBAGENT TASK]\n\n" +
+    "Create a step-by-step implementation plan based on this design doc:\n\n" +
     "Read: docs/plans/[latest-design-doc].md\n" +
     "Read: docs/plans/YYYY-MM-DD-<topic>-plan.md (if it exists)\n\n" +
     "Your job:\n" +
@@ -159,7 +250,8 @@ Spawn the coder subagent:
 ```javascript
 Agent({
   subagent_type: "coder",
-  prompt: "You are the coder agent. Execute the implementation plan at:\n\n" +
+  prompt: "[SUBAGENT TASK]\n\n" +
+    "You are the coder agent. Execute the implementation plan at:\n\n" +
     "docs/plans/[latest-plan].md\n\n" +
     "Read the plan carefully. Execute each task in order:\n" +
     "1. Follow RED/GREEN phases — write failing tests first, then make them pass\n" +
@@ -191,7 +283,11 @@ Spawn a QA subagent:
 ```javascript
 Agent({
   subagent_type: "qa",
-  prompt: "You are the QA agent. Review the implementation against the design doc.\n\n" +
+  prompt: "[SUBAGENT TASK]\n\n" +
+    "You are the QA agent. Review the implementation against the design doc.\n\n" +
+    "Block only on defects in the lines this change touched. Pre-existing issues and\n" +
+    "speculative hardening → list as follow-ups, do not block. Return APPROVED or at\n" +
+    "most 3 blockers, each with file:line and a concrete failure scenario.\n\n" +
     "1. Read: docs/plans/[latest-design-doc].md\n" +
     "2. Read: docs/plans/[latest-plan].md\n" +
     "3. Review the changed files — check:\n" +
@@ -222,7 +318,8 @@ Spawn the pr_monkey subagent:
 ```javascript
 Agent({
   subagent_type: "pr_monkey",
-  prompt: "You are the PR monkey. Finalize the pull request.\n\n" +
+  prompt: "[SUBAGENT TASK]\n\n" +
+    "You are the PR monkey. Finalize the pull request.\n\n" +
     "1. Ensure the PR has a clear title and description\n" +
     "2. Add labels if applicable\n" +
     "3. Link to the related issue\n" +
