@@ -85,6 +85,34 @@ is not a reason to keep going.
   are secondhand and have contradicted each other.
 - **Prefer fewer, larger dispatches.** Every spawn re-reads the codebase cold.
 
+### Goals — clarify boundaries before starting
+
+A goal ("continue until X") is evaluated when a turn ends and re-fires until satisfied. It
+cannot ask what was meant, so an ambiguous goal nags at the wrong moments or drives work past
+where it should have stopped.
+
+**When given a goal, check it for these before doing any work. If any is unclear, ask —
+one message, concrete options, then proceed on the answer.**
+
+| Check | Ask when unclear |
+|---|---|
+| **Terminal state** | What exactly counts as done? ("PR open" vs "branch pushed" vs "merged") |
+| **Outward-facing steps** | Does this include push / PR / deploy / send, or stop before them? |
+| **Scope ceiling** | Does it cover only the stated task, or follow-ups review turns up? |
+| **Blocked exit** | If I need a decision from you, is waiting an acceptable stop? |
+| **Quality bar** | Do tests need to pass first, and should I run them or trust CI? |
+
+Default when unstated: **stop before anything outward-facing** (push, PR, deploy, publish,
+external message), and treat *awaiting your answer* as a legitimate stopping point.
+
+Never treat a repeating goal as authorization for an outward-facing action, and never treat
+it as the user's answer to a question you asked. If a goal keeps firing while you are
+correctly blocked, say so once, hold, and stop restating it.
+
+If a goal turns out to conflict with what the work actually needs — it demands a PR for a
+change that should not ship, or pushes past a real blocker — surface the conflict instead
+of complying or silently ignoring it.
+
 ---
 
 ## 2. LLM Wiki — Karpathy Pattern
