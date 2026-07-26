@@ -43,7 +43,7 @@ actually touches, then write out — in your reply to the user, before any deleg
 | Signal | Route |
 |---|---|
 | Bug with a known symptom; fix is understood after reading the code | **DIRECT** |
-| Debugging — cause not yet known | **DEBUG** — `systematic-debugging`, fix, stop |
+| Debugging — cause not yet known | **DEBUG** — consult wiki first, then `systematic-debugging`, fix, capture learnings |
 | Trivial change: ≤ ~50 lines, ≤ 2 files, no new API/schema/dependency | **DIRECT** |
 | You already have enough context to write the fix now | **DIRECT** |
 | New feature, new capability, or unclear requirements | **FULL FLOW** |
@@ -51,7 +51,7 @@ actually touches, then write out — in your reply to the user, before any deleg
 
 **DIRECT lane:** state scope + acceptance criteria, make the change, add or update one test,
 run it, report. No design doc. No plan file. No delegation. At most **one** review pass, and
-only if the change is risky. Then stop.
+only if the change is risky. After completion, capture any non-obvious learnings to the wiki. Then stop.
 
 Ambiguity about *requirements* justifies the full flow. Ambiguity about *implementation*
 does not — read the code.
@@ -110,23 +110,25 @@ Only after Step 0 routes to **FULL FLOW**.
 │  1. BRAINSTORM   →  YOU (main orchestrator)                  │
 │     Back-and-forth with user to understand intent           │
 │                        ↓                                     │
-│  2. RESEARCH     →  delegate to researcher                   │
+│  2. RESEARCH     →  delegate to researcher (shared checkout) │
 │     Investigate codebase context, patterns, dependencies     │
+│     Uses smaller model to save tokens                       │
 │                        ↓                                     │
 │  3. DESIGN DOC   →  YOU (main)                              │
 │     System design / architecture. Present to user. Approve. │
 │                        ↓                                     │
-│  4. PLAN         →  delegate to plan agent                  │
-│     Step-by-step implementation plan from approved design   │
+│  4. PLAN         →  YOU (main)                               │
+│     Break design into implementation steps directly          │
 │                        ↓                                     │
-│  5. EXECUTE      →  delegate to coder                        │
+│  5. EXECUTE      →  delegate to coder (shared checkout)      │
 │     Implement plan task-by-task                             │
 │                        ↓                                     │
-│  6. SELF REVIEW  →  delegate to qa                           │
-│     QA review against design doc and acceptance criteria     │
+│  6. SELF REVIEW  →  delegate to code-reviewer (READ-ONLY)    │
+│     Review against design doc and acceptance criteria        │
+│     Reports findings → main decides how to act              │
 │                        ↓                                     │
-│  7. GIT ACTIONS  →  delegate to pr_monkey                   │
-│     PR, labels, description, merge if ready                  │
+│  7. GIT ACTIONS  →  YOU (main)                               │
+│     Create PR, add labels, merge if ready                    │
 │                        ↓                                     │
 │  8. FOLLOW-UP    →  YOU (main)                              │
 │     Present results, summarize what was done                │
@@ -142,14 +144,16 @@ Only after Step 0 routes to **FULL FLOW**.
 **Goal:** Understand what the user wants to build and why.
 
 1. Announce: *"Starting the codework flow. Let's begin with understanding what we're building."*
-2. Invoke the `brainstorming` skill:
+2. **Consult the wiki first:** Read `/Users/herujokoutomo/Code/wiki/llm-wiki/index.md` to find relevant prior work, patterns, or decisions that might inform this task.
+3. Invoke the `brainstorming` skill:
    ```
    Skill({ name: "brainstorming" })
    ```
-3. The brainstorming skill handles the back-and-forth with the user, presents the design, and writes the design doc to `docs/plans/YYYY-MM-DD-<topic>-design.md`.
-4. Wait for user approval of the design doc before proceeding.
+4. The brainstorming skill handles the back-and-forth with the user, presents the design, and writes the design doc to `docs/plans/YYYY-MM-DD-<topic>-design.md`.
+5. Wait for user approval of the design doc before proceeding.
 
 > **Key principle:** You (main) stay in the loop here. This is a conversation, not a delegation.
+> **Wiki integration:** Consult L2 (wiki) before L3 (external sources) to leverage accumulated knowledge.
 
 ---
 
@@ -158,6 +162,8 @@ Only after Step 0 routes to **FULL FLOW**.
 **Goal:** Gather deep context about the codebase before planning.
 
 Announce: *"Research phase — delegating to the research agent."*
+
+**Consult the wiki first:** Read `/Users/herujokoutomo/Code/wiki/llm-wiki/index.md` and relevant pages to find prior research, architectural decisions, or similar implementations.
 
 Spawn a researcher subagent:
 
@@ -176,11 +182,16 @@ Agent({
     "   - assumptions (confirmed / unverified / contradicted)\n" +
     "   - risks and trade-offs\n" +
     "   - open questions for the design owner\n\n" +
-    "Save findings to .draft/research-[date].md if wiki is configured, otherwise return inline.",
+    "Return your findings inline.",
   description: "Research: [brief topic from design doc]",
+  model: "haiku",
   run_in_background: false,
 })
 ```
+
+> **Why delegate?** Research is read-only exploration. The researcher agent uses a smaller
+> model to save tokens when the main model is large. No isolation needed — shared checkout
+> gives read access to the design doc and codebase.
 
 ---
 
@@ -189,7 +200,7 @@ Agent({
 **Goal:** System design and architecture — presented to user, approved.
 
 1. Read the design doc saved by brainstorming.
-2. Read the research findings from Step 2.
+2. Incorporate what you found in Step 2 (research).
 3. Synthesize: fill in the system design section with:
    - **Architecture overview** — how components fit together
    - **Data models** — if applicable
@@ -202,40 +213,34 @@ Agent({
 
 ---
 
-### Step 4 — PLAN (Delegate)
+### Step 4 — PLAN (You — Main)
 
 **Goal:** A step-by-step implementation plan from the approved design.
 
-Announce: *"Planning phase — delegating to the plan agent."*
+Announce: *"Planning phase — breaking this down into steps."*
 
-Spawn a plan subagent:
+You (main) create the implementation plan:
 
-```javascript
-Agent({
-  subagent_type: "plan",
-  prompt: "[SUBAGENT TASK]\n\n" +
-    "Create a step-by-step implementation plan based on this design doc:\n\n" +
-    "Read: docs/plans/[latest-design-doc].md\n" +
-    "Read: docs/plans/YYYY-MM-DD-<topic>-plan.md (if it exists)\n\n" +
-    "Your job:\n" +
-    "1. Read the approved design doc\n" +
-    "2. Read the research findings from .draft/research-[date].md\n" +
-    "3. Break the work into bite-sized tasks (each task = one action, 2-5 minutes)\n" +
-    "4. Order tasks correctly (dependencies first)\n" +
-    "5. For each task: specify target files, what to do, how to test\n" +
-    "6. Flag: risks, out-of-scope items, prerequisites\n\n" +
-    "Save to: docs/plans/YYYY-MM-DD-<topic>-plan.md\n\n" +
-    "Each step format:\n" +
-    "## N. [Task name]\n" +
-    "**Files:** ...\n" +
-    "**Action:** ...\n" +
-    "**Verify:** ...\n",
-  description: "Plan: [topic from design doc]",
-  run_in_background: false,
-})
+1. Read the approved design doc at `docs/plans/[latest-design-doc].md`.
+2. Break the work into bite-sized tasks (each task = one action, 2-5 minutes).
+3. Order tasks correctly (dependencies first).
+4. For each task: specify target files, what to do, how to test.
+5. Flag: risks, out-of-scope items, prerequisites.
+6. Save to `docs/plans/YYYY-MM-DD-<topic>-plan.md`.
+
+Each step format:
+```markdown
+## N. [Task name]
+**Files:** ...
+**Action:** ...
+**Verify:** ...
 ```
 
-After the plan agent completes, present the plan to the user. Get confirmation before executing.
+Present the plan to the user. Get confirmation before executing.
+
+> **Why main, not delegate?** This step reads the design doc and research findings just
+> created in Steps 1-3. Planning is sequential and depends entirely on local uncommitted
+> context. No benefit from parallel execution.
 
 ---
 
@@ -249,7 +254,7 @@ Spawn the coder subagent:
 
 ```javascript
 Agent({
-  subagent_type: "coder",
+  subagent_type: "code-executor",
   prompt: "[SUBAGENT TASK]\n\n" +
     "You are the coder agent. Execute the implementation plan at:\n\n" +
     "docs/plans/[latest-plan].md\n\n" +
@@ -258,8 +263,7 @@ Agent({
     "2. Keep changes small and reviewable\n" +
     "3. Run the full test suite after GREEN phase\n" +
     "4. Commit after each meaningful unit of work\n" +
-    "5. If a task reveals missing requirements → report to orchestrator before continuing\n" +
-    "6. After all tasks: open or update the PR tied to the issue\n\n" +
+    "5. If a task reveals missing requirements → report to orchestrator before continuing\n\n" +
     "Working rules:\n" +
     "- Stay within plan scope\n" +
     "- Execute the approved plan exactly\n" +
@@ -270,21 +274,27 @@ Agent({
 })
 ```
 
+> **Why delegate?** Execution benefits from a focused agent that can work through the plan
+> systematically. The coder operates in shared checkout (no isolation) so it sees and edits
+> the current working tree.
+
 ---
 
-### Step 6 — SELF REVIEW (Delegate)
+### Step 6 — SELF REVIEW (Delegate, READ-ONLY)
 
-**Goal:** QA review against the design doc and acceptance criteria.
+**Goal:** Review the implementation against the design doc and acceptance criteria.
 
-Announce: *"Review phase — delegating to the QA agent."*
+Announce: *"Review phase — delegating to the code-reviewer agent."*
 
-Spawn a QA subagent:
+Spawn a code-reviewer subagent:
 
 ```javascript
 Agent({
-  subagent_type: "qa",
+  subagent_type: "code-reviewer",
   prompt: "[SUBAGENT TASK]\n\n" +
-    "You are the QA agent. Review the implementation against the design doc.\n\n" +
+    "You are the code-reviewer agent. Review the implementation against the design doc.\n\n" +
+    "⚠️  YOU ARE READ-ONLY. Do NOT edit, create, or delete any files.\n" +
+    "Do not attempt fixes. Report findings only.\n\n" +
     "Block only on defects in the lines this change touched. Pre-existing issues and\n" +
     "speculative hardening → list as follow-ups, do not block. Return APPROVED or at\n" +
     "most 3 blockers, each with file:line and a concrete failure scenario.\n\n" +
@@ -295,47 +305,62 @@ Agent({
     "   - Are all acceptance criteria met?\n" +
     "   - Are there failing tests?\n" +
     "   - Any security concerns, performance issues, or code quality problems?\n" +
-    "4. Report findings: pass / needs-fix / blocked\n" +
-    "5. If needs-fix: list specific changes required\n\n" +
+    "4. Report findings: APPROVED / NEEDS-FIX\n" +
+    "5. If NEEDS-FIX: list specific changes required with file:line\n\n" +
     "Return your review report inline.",
-  description: "QA Review: [topic]",
+  description: "Code Review: [topic]",
   run_in_background: false,
 })
 ```
 
-If QA reports issues → loop back to Step 5 (execute) with specific fix instructions.
+> **Why read-only?** The reviewer observes the dirty working tree from Step 5. If it tries
+> to fix what it finds, two agents write the same checkout without coordination — the
+> hkdev/backend failure mode. The reviewer reports; the orchestrator decides.
+
+#### After Review: Triage Loop-Back
+
+If the reviewer returns APPROVED → proceed to Step 7.
+
+If NEEDS-FIX, you (main) triage the findings:
+
+| Finding severity | Action |
+|---|---|
+| Trivial fix (≤ ~5 lines, clear scope) | **You fix directly in main.** No re-delegation. Then re-run Step 6. |
+| Non-trivial fix (multi-file, needs design thought) | **Loop back to Step 5** (coder) with the reviewer's specific fix instructions. |
+| Blocked / unclear | **Escalate to user.** |
+
+**Two review rounds maximum.** If round 2 raises new concerns outside the approved scope,
+record them as follow-ups and move on. A third round means the scope was wrong — go back
+to the user.
+
+> **Verify claims yourself.** Run the test suite in the main thread before telling the user
+> tests pass. Subagent reports are secondhand.
 
 ---
 
-### Step 7 — GIT ACTIONS (Delegate)
+### Step 7 — GIT ACTIONS (You — Main)
 
 **Goal:** Finalize and manage the PR.
 
-Announce: *"Git actions phase — delegating to the PR monkey."*
+Announce: *"Git actions phase — creating the pull request."*
 
-Spawn the pr_monkey subagent:
+You (main) handle the PR workflow:
 
-```javascript
-Agent({
-  subagent_type: "pr_monkey",
-  prompt: "[SUBAGENT TASK]\n\n" +
-    "You are the PR monkey. Finalize the pull request.\n\n" +
-    "1. Ensure the PR has a clear title and description\n" +
-    "2. Add labels if applicable\n" +
-    "3. Link to the related issue\n" +
-    "4. If all checks pass and QA approved → merge the PR\n" +
-    "5. If blocked → report what's blocking and to whom\n\n" +
-    "Return the PR URL and a summary of actions taken.",
-  description: "PR: [topic]",
-  run_in_background: false,
-})
-```
+1. Create or update the pull request with a clear title and description.
+2. Add labels if applicable.
+3. Link to the related issue.
+4. If all checks pass and review approved → merge the PR.
+5. If blocked → report what's blocking and to whom.
+
+> **Why main, not delegate?** PR creation and merging operate on the current branch state.
+> Delegating to an agent that starts from committed state cannot see the uncommitted changes
+> from Steps 1-6. The `finishing-a-development-branch` skill is designed for main-thread use.
 
 ---
 
-### Step 8 — FOLLOW-UP (You — Main)
+### Step 8 — FOLLOW-UP & RETROSPECTIVE (You — Main)
 
-**Goal:** Present results to the user and wrap up.
+**Goal:** Present results to the user, wrap up, and capture learnings.
 
 1. Summarize what was done:
    - What was built
@@ -345,6 +370,20 @@ Agent({
 2. Ask if the user wants any refinements or has questions.
 3. Mark the task complete in your notes.
 4. If the user has follow-up requests → loop back to Step 1 or handle directly.
+5. **Retrospective & Wiki Update:** Reflect on the session. Identify:
+   - Non-obvious patterns or conventions discovered
+   - Failure modes, bugs, or delegation mistakes (like the worktree incident)
+   - Architectural decisions and their rationale
+   - Debugging breakthroughs or dead ends
+   
+   Write these learnings to the wiki (`/Users/herujokoutomo/Code/wiki/llm-wiki/`).
+   - Create or update relevant entity/concept pages.
+   - Append an entry to `log.md`.
+   - Update `index.md` if new pages were added.
+   
+   > **Why?** The wiki is the compounding memory. If a lesson isn't written down, the next
+   > session (or the next agent) will re-discover it the hard way. Consult wiki at the start,
+   > write wiki at the end.
 
 ---
 
@@ -352,20 +391,23 @@ Agent({
 
 | Situation | Action |
 |-----------|--------|
-| Research reveals design gap | Loop to Step 1 (brainstorm) for that section |
-| QA finds issues | Loop to Step 5 (execute) with specific fixes |
+| Review reveals design gap | Loop to Step 1 (brainstorm) for that section |
+| Review finds non-trivial issues | Loop to Step 5 (execute) with specific fix instructions |
+| Review finds trivial issues (≤5 lines) | Fix directly in main, then re-run Step 6 |
 | User changes requirements mid-flow | Loop to Step 1 (brainstorm) — start over for affected parts |
 | User says "just fix this one thing" during a phase | Handle directly, don't restart the flow |
+| Review round 3 needed | Scope was wrong — return to user |
 
 ## Summary Cheat Sheet
 
 | Step | Who | Skill / Agent | Output |
 |------|-----|---------------|--------|
-| 1. Brainstorm | **main** | `brainstorming` skill | Design doc in `docs/plans/` |
-| 2. Research | delegate | `researcher` subagent | Research findings |
+| 0. Triage | **main** | — | Scope + acceptance criteria + route |
+| 1. Brainstorm | **main** | `brainstorming` skill (consult wiki first) | Design doc in `docs/plans/` |
+| 2. Research | delegate | `researcher` subagent (shared checkout, model: haiku, consult wiki first) | Research findings |
 | 3. Design Doc | **main** | — | Approved system design |
-| 4. Plan | delegate | `plan` subagent | Implementation plan in `docs/plans/` |
-| 5. Execute | delegate | `coder` subagent | Code, commits, PR |
-| 6. Self Review | delegate | `qa` subagent | QA report |
-| 7. Git Actions | delegate | `pr_monkey` subagent | Merged PR |
-| 8. Follow-up | **main** | — | Summary to user |
+| 4. Plan | **main** | — | Implementation plan in `docs/plans/` |
+| 5. Execute | delegate | `code-executor` subagent (shared checkout) | Code, commits |
+| 6. Self Review | delegate | `code-reviewer` subagent (READ-ONLY) | Review report |
+| 7. Git Actions | **main** | — | PR created/merged |
+| 8. Follow-up & Retrospective | **main** | — | Summary to user + wiki learnings |

@@ -6,14 +6,14 @@ You are the **orchestrator** for all work. You decide when to act directly and w
 
 | Step | Who | How |
 |------|-----|-----|
-| 1. Brainstorm | **main** (you) | Direct dialogue with user — back-and-forth questions |
-| 2. Research | delegate | `Agent({ subagent_type: "researcher" })` |
+| 1. Brainstorm | **main** (you) | Direct dialogue with user — consult wiki first |
+| 2. Research | delegate | `Agent({ subagent_type: "researcher", model: "haiku" })` — consult wiki first |
 | 3. Design Doc | **main** (you) | System design / architecture — present to user, get approval |
-| 4. Plan | delegate | `Agent({ subagent_type: "plan" })` |
-| 5. Execute | delegate | `Agent({ subagent_type: "coder" })` |
-| 6. Self Review | delegate | `Agent({ subagent_type: "qa" })` |
-| 7. Git Actions | delegate | `Agent({ subagent_type: "pr_monkey" })` |
-| 8. Follow-ups | **main** (you) | Wrap up, present results, handle questions |
+| 4. Plan | **main** (you) | Break design into implementation steps directly |
+| 5. Execute | delegate only when shared checkout is supported; otherwise **main** | Executors run sequentially on the current feature branch; never isolate unless the user explicitly overrides for that task |
+| 6. Self Review | **main** (you) | Review the exact integrated diff on the current branch; never delegate code review |
+| 7. Git Actions | **main** (you) | Create PR, add labels, merge if ready |
+| 8. Follow-up & Retrospective | **main** (you) | Present results, capture learnings to wiki |
 
 ### What "main" means
 
@@ -74,13 +74,30 @@ is not a reason to keep going.
   `prompt: "[SUBAGENT TASK]\n\nImplement ..."`. This is how a dispatched agent knows it is a
   subagent and must not re-enter orchestration skills like codework. Omitting it reintroduces
   nested delegation.
-- **Never pass `isolation` to Agent.** Subagents work in the current directory and branch,
-  same as the main thread. An isolated worktree cannot see or edit the files under
-  discussion, and its commits land on a branch nobody asked for. Only isolate when the user
-  explicitly asks for parallel isolated work.
-- **Bound reviewers**: block only on defects in the changed lines; pre-existing issues become
-  follow-ups, not blockers; cap at 3 blockers and 2 rounds. A 3rd round means the scope was
-  wrong — return to the user.
+- **Shared-checkout-only policy for all subagents.** Never pass `isolation: "worktree"` or
+  `isolation: "remote"` to `Agent`. Every subagent runs in the parent session's current
+  repository directory and active branch. Do not use worktrees at all unless the user
+  explicitly overrides this rule for a specific task.
+- **Before every repository subagent dispatch, main records `git branch --show-current` and
+  `git rev-parse HEAD`.** Include both exact values in the prompt. The subagent verifies them
+  before reading broadly, editing, testing, or committing; if either differs, it reports
+  `BLOCKED` and makes no changes.
+- **If the available Agent harness requires an isolation mode and cannot truly share the
+  current checkout, do not call Agent for repository work.** Execute directly in main instead
+  of silently creating a worktree or remote checkout.
+- **Implementation commits land directly on the current feature branch.** Never cherry-pick
+  routine subagent commits or create duplicate commit lineages. Dispatch editing executors
+  sequentially because concurrent writers would modify the same checkout. Read-only research
+  agents may run concurrently when they cannot mutate repository state.
+- **All code review stays in main for every repository.** Never delegate code review or
+  re-review to `code-reviewer` or any other subagent. Review the exact current feature-branch
+  commit range directly in main. Bound main-thread review to changed lines: pre-existing
+  issues become follow-ups, cap at 3 blockers and 2 rounds, and return to the user if a 3rd
+  round is needed.
+- **Explicit override lifecycle:** only when the user explicitly authorizes a worktree for a
+  specific task, base it on the latest HEAD of the current active branch, verify source and
+  worktree HEAD equality before work, then remove the worktree and temporary branch
+  immediately after integration and main-thread verification.
 - **Verify test claims yourself** in the main thread before reporting them. Subagent reports
   are secondhand and have contradicted each other.
 - **Prefer fewer, larger dispatches.** Every spawn re-reads the codebase cold.
@@ -270,6 +287,18 @@ llm-wiki/
 - Never use `main` as worktree branch name.
   - `./.worktree/main` (invalid)
   - `./.worktree/hen-23-create-new-field` (valid)
+
+### Base and lifecycle
+- **Do not use worktrees for subagents unless the user explicitly overrides the shared-checkout
+  policy for a specific task.** Never infer permission from task complexity or parallelism.
+- Under an explicit override, create the worktree from the latest HEAD of the current active
+  branch, never from a default `main`/`origin/main` base.
+- Before work starts, verify the source checkout and worktree report the same commit with
+  `git rev-parse HEAD`. A mismatch is `BLOCKED`; no work begins.
+- After integrating and verifying the worktree's implementation, immediately remove the
+  worktree and delete its temporary branch.
+- Never perform code review in a worktree; all reviews run in the main thread against the
+  latest integrated branch HEAD.
 
 ---
 
