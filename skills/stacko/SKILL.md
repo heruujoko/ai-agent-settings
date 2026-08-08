@@ -272,15 +272,59 @@ Present the final summary:
 
 ---
 
-## Worktree Cleanup
+## Post-Merge Cleanup
 
-After the stack is fully merged:
+Once the whole stack is merged, clean up **local** and **remote** worktrees and branches. Run from the repo root (not inside a worktree).
+
+### 1. Confirm the stack is fully merged
 
 ```bash
-gh stack sync --prune    # Removes merged branches locally
-git worktree prune       # Clean up worktree metadata
-# Remove individual worktrees:
-git worktree remove .worktrees/<branch-name>
+gh pr list --state merged --json number,headRefName
+gh stack view --short   # No open PRs left in the stack
+```
+
+Only clean up when every layer is merged. Never prune a stack with open PRs — the branches still carry unmerged work.
+
+### 2. Remove local worktrees
+
+```bash
+# Remove each stack worktree (force only if it has uncommitted leftovers you accept discarding)
+git worktree remove .worktrees/<branch-1>
+git worktree remove .worktrees/<branch-2>
+# ...
+git worktree prune   # Clean up stale worktree metadata
+```
+
+Verify all are gone:
+
+```bash
+git worktree list
+```
+
+### 3. Delete local merged branches
+
+```bash
+git branch -d feat/<branch-1> feat/<branch-2> ...   # -d refuses if not fully merged
+```
+
+### 4. Delete remote branches
+
+```bash
+git push origin --delete feat/<branch-1> feat/<branch-2> ...
+```
+
+Or if `gh-stack` is tracking them, prune from the stack metadata too:
+
+```bash
+gh stack sync --prune
+```
+
+### 5. Verify clean state
+
+```bash
+git worktree list          # Only the default checkout remains
+git branch --show-current  # Back on main (or agreed trunk)
+git status                 # Clean
 ```
 
 ---

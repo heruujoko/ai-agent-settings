@@ -181,3 +181,60 @@ gh api repos/{owner}/{repo}/commits/main/status --jq '{state}'
 ```
 
 `main` must show a green CI run. If it fails, the fix loop restarts from the lowest affected PR.
+
+## Post-Merge Cleanup
+
+After the top PR is merged and `main` CI is green, clean up the worktrees and branches — **local and remote** — so no stale layers linger.
+
+### 1. Confirm the stack is fully merged
+
+```bash
+gh pr list --repo {owner}/{repo} --state merged --json number,headRefName
+gh stack view --short   # No open PRs left in the stack
+```
+
+Only clean up when every layer is merged. Never prune branches whose PRs are still open — the work isn't on `main` yet.
+
+### 2. Remove local worktrees
+
+```bash
+# From the repo root, not inside a worktree
+git worktree remove .worktrees/<branch-1>
+git worktree remove .worktrees/<branch-2>
+# ...one per layer in the stack
+git worktree prune      # Clear stale worktree metadata
+```
+
+Verify only the default checkout remains:
+
+```bash
+git worktree list
+```
+
+### 3. Delete local merged branches
+
+```bash
+git branch -d feat/her-<N-1> feat/her-<N-2> ...   # -d refuses if not fully merged
+```
+
+### 4. Delete remote branches
+
+```bash
+git push origin --delete feat/her-<N-1> feat/her-<N-2> ...
+```
+
+Or prune from the stack metadata if `gh-stack` tracks it:
+
+```bash
+gh stack sync --prune
+```
+
+### 5. Verify clean state
+
+```bash
+git worktree list          # Only the default checkout remains
+git branch --show-current  # Back on main
+git status                 # Clean
+```
+
+If a worktree has uncommitted changes you need to keep, commit them to a fresh branch *before* removing the worktree, or it will refuse with a dirty-state error.
