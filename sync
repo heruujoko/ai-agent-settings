@@ -20,7 +20,8 @@ BACKUP_SUFFIX=".bak.$(date +%Y%m%d%H%M%S)"
 #   target_abs — absolute path in home dir
 #
 # Notes:
-#   - Pi shares codex's agents/skills dirs (no separate pi symlinks needed)
+#   - Oh My Pi (omp) reads AGENTS.md, agents, skills, and commands from
+#     ~/.pi/agent (its agent dir). Each is symlinked to this repo.
 #   - Claude gets its own agents/skills/commands from the same repo
 #   - Codex gets agents/skills/commands from the same repo
 #   - File symlinks (CLAUDE.md, AGENTS.md) point to individual files
@@ -32,9 +33,11 @@ LINKS=(
   "skills"                 "$HOME/.claude/skills"
   "commands"               "$HOME/.claude/commands"
 
-  # ── Pi (shares codex dirs — no separate skills/commands symlinks)
+  # ── Pi (Oh My Pi / omp — reads AGENTS.md, agents, skills, commands from ~/.pi/agent)
   "AGENTS.md"              "$HOME/.pi/agent/AGENTS.md"
   "agents"                 "$HOME/.pi/agent/agents"
+  "skills"                 "$HOME/.pi/agent/skills"
+  "commands"               "$HOME/.pi/agent/commands"
 
   # ── Codex ──
   "COMBINED_USER_SCOPE.md" "$HOME/.codex/AGENTS.md"

@@ -32,8 +32,10 @@ This ensures all three tools read from this repo as the single source of truth:
 | `./agents/` | `~/.claude/agents` | Claude |
 | `./skills/` | `~/.claude/skills` | Claude |
 | `./commands/` | `~/.claude/commands` | Claude |
-| `./AGENTS.md` | `~/.pi/agent/AGENTS.md` | Pi |
-| `./agents/` | `~/.pi/agent/agents` | Pi |
+| `./AGENTS.md` | `~/.pi/agent/AGENTS.md` | Pi (omp) |
+| `./agents/` | `~/.pi/agent/agents` | Pi (omp) |
+| `./skills/` | `~/.pi/agent/skills` | Pi (omp) |
+| `./commands/` | `~/.pi/agent/commands` | Pi (omp) |
 | `./COMBINED_USER_SCOPE.md` | `~/.codex/AGENTS.md` | Codex |
 | `./agents/` | `~/.codex/agents` | Codex |
 | `./skills/` | `~/.codex/skills` | Codex |
