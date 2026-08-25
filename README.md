@@ -1,22 +1,37 @@
 # AI Agent Settings
 
-Single source of truth for AI agent configurations across **Claude**, **Pi**, and **Codex CLI**.
+Single source of truth for AI agent configurations across **Claude**, **Pi**, **Codex CLI**, and **DeepSeek Harness (DSH)**.
 
 ## What's here
 
 | Path | Purpose |
 |------|---------|
-| `AGENTS.md` | Orchestrator delegation model + LLM wiki (Karpathy pattern) — used by Pi |
+| `AGENTS.md` | Orchestrator delegation model + LLM wiki (Karpathy pattern) — shared universal instructions and used by Pi/DSH |
 | `CLAUDE.md` | Symlink to `AGENTS.md` — used by Claude |
 | `COMBINED_USER_SCOPE.md` | Unified scope merging worktree/RTK + delegation/wiki — used by Codex |
-| `agents/` | Agent definitions (shared by all tools) |
-| `skills/` | Skill definitions (shared by all tools) |
-| `commands/` | Command definitions (shared by all tools) |
+| `agents/` | Portable agent role definitions shared by supported tools |
+| `skills/` | Skill definitions shared by supported tools and natively discovered by DSH |
+| `commands/` | Command definitions shared by Claude, Pi, and Codex |
 | `sync` | Symlink management script |
+
+## Universal layout
+
+The sync script additively installs this harness-neutral layout:
+
+```text
+~/.agents/
+├── AGENTS.md -> <repo>/AGENTS.md
+├── agents -> <repo>/agents
+└── skills -> <repo>/skills
+```
+
+DSH natively discovers skills under `~/.agents/skills`. Its global instruction loader expects `~/.dsh/AGENTS.md`, so the script also links that path directly to this repository's `AGENTS.md`.
+
+`~/.agents/agents` is the portable home for role definitions. Claude and other compatible harnesses can discover those definitions through their existing links. DSH does not currently discover these Markdown files as named subagent types; DSH orchestration skills must explicitly read a role and include it in a `subagent` or `subagent_fork` prompt.
 
 ## Setup
 
-Run the sync script to create/update all symlinks:
+Run the sync script to create or update all symlinks:
 
 ```bash
 ./sync          # Create/update symlinks (backs up existing files)
@@ -24,16 +39,22 @@ Run the sync script to create/update all symlinks:
 ./sync --unlink # Remove symlinks, restore latest backups
 ```
 
-This ensures all three tools read from this repo as the single source of truth:
+The universal and DSH mappings are additive. Existing Claude, Pi, and Codex mappings remain unchanged and continue pointing directly to this repository.
 
-| Repo source | Target | Tool |
+| Repo source | Target | Consumer |
 |---|---|---|
+| `./AGENTS.md` | `~/.agents/AGENTS.md` | Universal |
+| `./agents/` | `~/.agents/agents` | Universal agent roles |
+| `./skills/` | `~/.agents/skills` | Universal skills / DSH native discovery |
+| `./AGENTS.md` | `~/.dsh/AGENTS.md` | DSH global instructions |
 | `./CLAUDE.md` | `~/.claude/CLAUDE.md` | Claude |
 | `./agents/` | `~/.claude/agents` | Claude |
 | `./skills/` | `~/.claude/skills` | Claude |
 | `./commands/` | `~/.claude/commands` | Claude |
-| `./AGENTS.md` | `~/.pi/agent/AGENTS.md` | Pi |
-| `./agents/` | `~/.pi/agent/agents` | Pi |
+| `./AGENTS.md` | `~/.pi/agent/AGENTS.md` | Pi (omp) |
+| `./agents/` | `~/.pi/agent/agents` | Pi (omp) |
+| `./skills/` | `~/.pi/agent/skills` | Pi (omp) |
+| `./commands/` | `~/.pi/agent/commands` | Pi (omp) |
 | `./COMBINED_USER_SCOPE.md` | `~/.codex/AGENTS.md` | Codex |
 | `./agents/` | `~/.codex/agents` | Codex |
 | `./skills/` | `~/.codex/skills` | Codex |
