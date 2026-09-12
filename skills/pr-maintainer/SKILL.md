@@ -1,6 +1,6 @@
 ---
 name: pr-maintainer
-description: Maintain a GitHub pull request through the GitHub CLI by creating PRs, reading review feedback, routing each feedback item back through mothership, and updating the PR until it is ready for human-approved merge.
+description: Maintain a GitHub pull request through the GitHub CLI by creating PRs, reading review feedback, routing each feedback item back through the main workflow, and updating the PR until it is ready for human-approved merge.
 ---
 
 # PR Maintainer
@@ -12,7 +12,7 @@ This skill is for:
 
 - creating a PR from the current branch with a full description
 - reading PR feedback and classifying it
-- returning one feedback item at a time to commander as new scoped work
+- returning one feedback item at a time to main as new scoped work
 - replying to comments and resolving threads after the routed fix is complete
 - repeating until the PR is ready for merge
 
@@ -28,7 +28,7 @@ Before any PR work:
 1. Check that `gh` is installed.
 2. Check that `gh auth status` succeeds for the target repository.
 3. If either check fails, stop and produce exact setup instructions for
-   commander to relay to the user.
+   main to relay to the user.
 4. Continue only after `gh` is usable by the agent.
 
 ## Thread Enumeration (mandatory before triage)
@@ -47,22 +47,22 @@ For each thread, record:
 - `commit_id` the comment reviewed (to detect outdated feedback)
 
 Classify every thread into one of:
-- **Actionable feedback** — route through commander, one item at a time
+- **Actionable feedback** — route through main, one item at a time
 - **Already applied** — fix is in a later commit on this branch; reply + resolve
 - **Outdated / invalid** — reply with technical reasoning; do not resolve silently
 - **Informational only** — no reply needed (e.g. bot header without inline comments)
 
 Never report "no feedback" while any non-informational thread is unclassified.
 
-## Commander Integration
+## Main Integration
 
-When mothership receives:
+When the main workflow receives:
 
 - a request to create a PR from the current project
 - a PR URL or PR number for maintenance
 - a request to read, triage, or respond to PR feedback
 
-commander should spawn the `PR monkey` role instead of handling the PR details
+main should spawn the `PR monkey` role instead of handling the PR details
 itself.
 
 PR monkey does not replace the main workflow. It extends it.
@@ -73,15 +73,15 @@ When PR monkey finds actionable feedback:
 
 1. Read the feedback through `gh`.
 2. Select one actionable item.
-3. Summarize that item for commander.
-4. Commander treats it as a new request and routes it through research,
+3. Summarize that item for main.
+4. Main treats it as a new request and routes it through research,
    planning, coding, and QA as needed.
 5. After the fix is complete, PR monkey pushes the follow-up branch state,
    replies to the comment, and resolves the thread if appropriate.
 6. Then move to the next feedback item.
 
 Do not batch multiple independent comments into one ambiguous task unless
-commander explicitly re-scopes them together.
+main explicitly re-scopes them together.
 
 ### Source authority
 
@@ -125,7 +125,7 @@ Before reporting "PR is ready" or "no remaining feedback":
 
 ## Prohibited Work
 
-- do not solve review feedback directly outside commander workflow
+- do not solve review feedback directly outside the main workflow
 - do not merge a PR without explicit human consent
 - do not invent validation claims
 - do not skip `gh` installation or auth checks

@@ -55,7 +55,7 @@ LINKS=(
   "agents"                 "$HOME/.omp/agent/agents"
 
   # ── Codex ──
-  "COMBINED_USER_SCOPE.md" "$HOME/.codex/AGENTS.md"
+  "AGENTS.md"              "$HOME/.codex/AGENTS.md"
   "agents"                 "$HOME/.codex/agents"
   "skills"                 "$HOME/.codex/skills"
   "commands"               "$HOME/.codex/commands"

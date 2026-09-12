@@ -68,7 +68,7 @@ this skill — and anywhere else you delegate — starts its prompt with that li
 
 ```javascript
 Agent({
-  subagent_type: "coder",
+  subagent_type: "code-executor",
   prompt: "[SUBAGENT TASK]\n\nImplement ...",
 })
 ```
@@ -120,7 +120,7 @@ Only after Step 0 routes to **FULL FLOW**.
 │  4. PLAN         →  YOU (main)                               │
 │     Break design into implementation steps directly          │
 │                        ↓                                     │
-│  5. EXECUTE      →  delegate to coder (shared checkout)      │
+│  5. EXECUTE       →  delegate to code-executor               │
 │     Implement plan task-by-task                             │
 │                        ↓                                     │
 │  6. SELF REVIEW  →  delegate to code-reviewer (READ-ONLY)    │
@@ -250,16 +250,16 @@ Present the plan to the user. Get confirmation before executing.
 
 **Execution model:** Always execute implementation tasks, including DIRECT-lane changes, fixes, and retries, with an explicitly selected medium-tier model such as Sonnet, Defenders, or X-Men. Use the provider's configured model ID; never inherit the parent model or silently substitute a small or premium-tier model. If the current session is not medium-tier, hand off execution to a medium-tier implementer. If the harness cannot select one or none is available, report the blocker rather than executing on another tier. Research and review model choices are unchanged.
 
-Announce: *"Execution phase — delegating to the coder agent."*
+Announce: *"Execution phase — delegating to the code-executor agent."*
 
-Spawn the coder subagent:
+Spawn the code-executor subagent:
 
 ```javascript
 Agent({
   subagent_type: "code-executor",
   model: "sonnet", // Or the configured medium-tier Defenders / X-Men model ID.
   prompt: "[SUBAGENT TASK]\n\n" +
-    "You are the coder agent. Execute the implementation plan at:\n\n" +
+    "You are the code-executor agent. Execute the implementation plan at:\n\n" +
     "docs/plans/[latest-plan].md\n\n" +
     "Read the plan carefully. Execute each task in order:\n" +
     "1. Follow RED/GREEN phases — write failing tests first, then make them pass\n" +
@@ -278,7 +278,7 @@ Agent({
 ```
 
 > **Why delegate?** Execution benefits from a focused agent that can work through the plan
-> systematically. The coder operates in shared checkout (no isolation) so it sees and edits
+> systematically. The code-executor operates in shared checkout (no isolation) so it sees and edits
 > the current working tree.
 
 ---
@@ -329,7 +329,7 @@ If NEEDS-FIX, you (main) triage the findings:
 | Finding severity | Action |
 |---|---|
 | Trivial fix (≤ ~5 lines, clear scope) | **You fix directly in main.** No re-delegation. Then re-run Step 6. |
-| Non-trivial fix (multi-file, needs design thought) | **Loop back to Step 5** (coder) with the reviewer's specific fix instructions. |
+| Non-trivial fix (multi-file, needs design thought) | **Loop back to Step 5** (code-executor) with the reviewer's specific fix instructions. |
 | Blocked / unclear | **Escalate to user.** |
 
 **Two review rounds maximum.** If round 2 raises new concerns outside the approved scope,

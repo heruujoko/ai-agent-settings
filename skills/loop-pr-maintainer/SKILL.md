@@ -99,7 +99,7 @@ Persist in `.pr-maintainer-loop/<owner>__<repo>__<pr>.json`:
   "pr": { "owner": "...", "repo": "...", "number": 123, "url": "..." },
   "baseSha": "<branch HEAD sha when loop started>",
   "handledThreadIds": [],     // triaged+resolved OR explicitly no-action
-  "inProgressThreadIds": [],  // routed to commander, fix pending reply+resolve
+  "inProgressThreadIds": [],  // routed to main, fix pending reply+resolve
   "activeCycle": null,         // lock object while one cycle is actively running
   "quietCycles": 0,
   "cycleCount": 0,
@@ -113,7 +113,7 @@ Persist in `.pr-maintainer-loop/<owner>__<repo>__<pr>.json`:
 - **`handledThreadIds`** — every thread id (inline comment id or review id) the
   loop has already triaged, replied to, resolved, or classified as
   informational/outdated. Prevents re-treating old threads as new.
-- **`inProgressThreadIds`** — threads routed to commander for a fix that hasn't
+- **`inProgressThreadIds`** — threads routed to main for a fix that hasn't
   landed/replied yet. Prevents double-routing the same feedback across cycles.
 - **`activeCycle`** — lock metadata for the currently-running cycle. If a new
   scheduled firing starts while another cycle is still active, the new firing
@@ -170,7 +170,7 @@ Run this cycle, in strict order:
      b. Process **ALL currently visible NEW actionable threads in this same
         cycle**, one by one, until the current visible set is exhausted.
      c. For each thread:
-        - route it back to commander as scoped work (research → plan → coder →
+        - route it back to main as scoped work (research → plan → code-executor →
           QA as needed)
         - push the fix
         - reply in the SAME thread via replies endpoint
@@ -201,7 +201,7 @@ Run this cycle, in strict order:
    - quietCycles >= 3  →  3 consecutive quiet cycles, PR is calm. PRIMARY STOP.
    - PR is merged or closed  →  no maintenance left.
    - gh auth broken 2 cycles in a row  →  needs human setup.
-   - cycleCount >= 20  →  runaway guardrail, escalate to commander.
+   - cycleCount >= 20  →  runaway guardrail, escalate to main.
    - scope drift / destructive command / secret access requested  →  escalate.
 
 11. CLEANUP ON EXIT — perform ALL of the following:
@@ -209,7 +209,7 @@ Run this cycle, in strict order:
     b. Delete the parent directory if empty: `rmdir .pr-maintainer-loop/ 2>/dev/null; true`
     c. Checkpoint the loop as terminated:
        `loop_designer({ action: "checkpoint", progress: "TERMINATED: reason=<stop rule triggered>" })`
-    d. Report the final summary to commander: PR url, total cycles run, final thread ledger,
+    d. Report the final summary to main: PR url, total cycles run, final thread ledger,
        and which stop rule triggered.
 
     After cleanup, the next scheduled firing will find no state file and stop itself
@@ -242,11 +242,11 @@ Before updating state each cycle, confirm:
 Reflect **every cycle** (the loop is short and feedback-driven). Re-evaluate
 strategy if:
 
-- A routed fix fails QA twice → pause the loop, escalate to commander.
+- A routed fix fails QA twice → pause the loop, escalate to main.
 - The same thread keeps re-appearing as "new" (id mismatch) → fix thread-id
   extraction before continuing.
 - New comments arrive faster than 3-minute cycles can clear them → escalate to
-  commander; do NOT auto-shorten the interval below 1 minute.
+  main; do NOT auto-shorten the interval below 1 minute.
 - The PR receives a force-push/rebase → thread commit_ids change; re-run full
   enumeration and migrate `handledThreadIds`/`inProgressThreadIds` by
   **file:line** mapping rather than raw thread id.
@@ -256,7 +256,7 @@ strategy if:
 - ✅ `quietCycles >= 3` → primary success stop.
 - ✅ PR merged or closed → objective achieved.
 - ⛔ `gh auth` broken for 2 consecutive cycles → human setup needed.
-- ⛔ `cycleCount >= 20` → runaway guardrail, surface to commander.
+- ⛔ `cycleCount >= 20` → runaway guardrail, surface to main.
 - ⛔ Scope drift / destructive command / secret access → escalate immediately.
 
 ### Cleanup on Exit
@@ -266,13 +266,13 @@ When ANY stop rule triggers, the cycle **must** clean up before exiting:
 1. **Delete the state file** — `rm -f .pr-maintainer-loop/<owner>__<repo>__<pr>.json`
 2. **Remove the parent directory** if empty — `rmdir .pr-maintainer-loop/ 2>/dev/null; true`
 3. **Checkpoint termination** — `loop_designer({ action: "checkpoint", progress: "TERMINATED: <reason>" })`
-4. **Report to commander** — PR url, total cycles, final thread state, which stop rule triggered
+4. **Report to main** — PR url, total cycles, final thread state, which stop rule triggered
 
 This ensures:
 - No stale state files litter the repo
 - The next scheduled firing finds no state file and exits harmlessly (per iteration prompt step 0)
 - The loop blueprint is marked as terminated in the loop_designer history
-- Commander has a clear final summary
+- Main has a clear final summary
 
 ### Risks / Guardrails
 

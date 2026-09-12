@@ -6,9 +6,8 @@ Single source of truth for AI agent configurations across **Claude**, **Pi**, **
 
 | Path | Purpose |
 |------|---------|
-| `AGENTS.md` | Orchestrator delegation model + LLM wiki (Karpathy pattern) — shared universal instructions and used by Pi/DSH |
+| `AGENTS.md` | Orchestrator delegation model + LLM wiki (Karpathy pattern) — shared policy for Universal, DSH, Pi, and Codex |
 | `CLAUDE.md` | Symlink to `AGENTS.md` — used by Claude |
-| `COMBINED_USER_SCOPE.md` | Unified scope merging worktree/RTK + delegation/wiki — used by Codex |
 | `agents/` | Portable agent role definitions shared by supported tools |
 | `skills/` | Skill definitions shared by supported tools and natively discovered by DSH |
 | `commands/` | Command definitions shared by Claude, Pi, and Codex |
@@ -56,7 +55,7 @@ The universal and DSH mappings are additive. Existing Claude, Pi, and Codex mapp
 | `./skills/` | `~/.pi/agent/skills` | Legacy Pi |
 | `./commands/` | `~/.pi/agent/commands` | Legacy Pi |
 | `./agents/` | `~/.omp/agent/agents` | OMP native agent discovery |
-| `./COMBINED_USER_SCOPE.md` | `~/.codex/AGENTS.md` | Codex |
+| `./AGENTS.md` | `~/.codex/AGENTS.md` | Codex |
 | `./agents/` | `~/.codex/agents` | Codex |
 | `./skills/` | `~/.codex/skills` | Codex |
 | `./commands/` | `~/.codex/commands` | Codex |
