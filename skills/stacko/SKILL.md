@@ -187,6 +187,8 @@ gh stack view --short   # Confirm stack order
 
 ## Step 5 — EXECUTE
 
+**Execution model:** Always execute implementation tasks, fixes, and retries with an explicitly selected medium-tier model such as Sonnet, Defenders, or X-Men. Use the provider's configured model ID; never inherit the parent model or silently substitute a small or premium-tier model. If the current session is not medium-tier, hand off execution to a medium-tier implementer. If the harness cannot select one or none is available, report the blocker rather than executing on another tier. Research and review model choices are unchanged.
+
 Work **bottom-up** through the stack (Task 1 first, then Task 2, etc.):
 
 For each task:

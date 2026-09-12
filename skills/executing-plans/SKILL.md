@@ -11,6 +11,8 @@ Load plan, review critically, execute tasks in batches, report for review betwee
 
 **Core principle:** Batch execution with checkpoints for architect review.
 
+**Execution model:** Always execute implementation tasks, fixes, and retries with an explicitly selected medium-tier model such as Sonnet, Defenders, or X-Men. Use the provider's configured model ID; do not inherit the parent model or silently substitute a small or premium-tier model. This applies to direct execution sessions and delegated implementers. If the current session is not medium-tier, hand off execution to a medium-tier implementer. If the harness cannot select one or none is available, report the blocker rather than executing on another tier. Research and review model choices are unchanged.
+
 **Announce at start:** "I'm using the executing-plans skill to implement this plan."
 
 ## The Process

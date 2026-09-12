@@ -2,12 +2,12 @@
 # sync — Manage AI agent config symlinks
 #
 # Usage:
-#   ./sync                # Create/update all symlinks (backs up existing files)
-#   ./sync --unlink       # Remove symlinks, restore backups if they exist
+#   ./sync                # Create/update managed symlinks; preserve user master files
+#   ./sync --unlink       # Remove managed symlinks, restore backups if they exist
 #   ./sync --status       # Show current symlink state
 #
-# Mapping: repo-relative-path → home-directory-target
-# The repo is the source of truth; home dir files become symlinks pointing back.
+# The repo is the source of truth for managed configuration. User-owned harness
+# master files are never replaced; reconcile their policy with AGENTS.md first.
 
 set -euo pipefail
 
@@ -20,24 +20,39 @@ BACKUP_SUFFIX=".bak.$(date +%Y%m%d%H%M%S)"
 #   target_abs — absolute path in home dir
 #
 # Notes:
-#   - Oh My Pi (omp) reads AGENTS.md, agents, skills, and commands from
-#     ~/.pi/agent (its agent dir). Each is symlinked to this repo.
-#   - Claude gets its own agents/skills/commands from the same repo
-#   - Codex gets agents/skills/commands from the same repo
-#   - File symlinks (CLAUDE.md, AGENTS.md) point to individual files
+#   - ~/.agents is the universal shared location for instructions, agents, and
+#     skills. DeepSeek Harness natively discovers ~/.agents/skills.
+#   - Oh My Pi (omp) discovers custom agents from ~/.omp/agent/agents.
+#     Legacy Pi mappings under ~/.pi/agent remain supported.
+#   - Claude gets its own agents/skills/commands from the same repo.
+#   - Codex gets agents/skills/commands from the same repo.
+#   - Existing harness mappings remain direct links to this repository; the
+#     universal and DeepSeek Harness mappings are additive.
+#   - File symlinks (CLAUDE.md, AGENTS.md) point to individual files.
 
 LINKS=(
+  # ── Universal shared agent configuration ──
+  "AGENTS.md"              "$HOME/.agents/AGENTS.md"
+  "agents"                 "$HOME/.agents/agents"
+  "skills"                 "$HOME/.agents/skills"
+
+  # ── DeepSeek Harness ──
+  "AGENTS.md"              "$HOME/.dsh/AGENTS.md"
+
   # ── Claude ──
   "CLAUDE.md"              "$HOME/.claude/CLAUDE.md"
   "agents"                 "$HOME/.claude/agents"
   "skills"                 "$HOME/.claude/skills"
   "commands"               "$HOME/.claude/commands"
 
-  # ── Pi (Oh My Pi / omp — reads AGENTS.md, agents, skills, commands from ~/.pi/agent)
+  # ── Legacy Pi ──
   "AGENTS.md"              "$HOME/.pi/agent/AGENTS.md"
   "agents"                 "$HOME/.pi/agent/agents"
   "skills"                 "$HOME/.pi/agent/skills"
   "commands"               "$HOME/.pi/agent/commands"
+
+  # ── Oh My Pi (OMP native agent discovery) ──
+  "agents"                 "$HOME/.omp/agent/agents"
 
   # ── Codex ──
   "COMBINED_USER_SCOPE.md" "$HOME/.codex/AGENTS.md"
@@ -70,6 +85,15 @@ foreach_link() {
   done
 }
 
+is_user_master() {
+  case "$1" in
+    "$HOME/.agents/AGENTS.md"|"$HOME/.dsh/AGENTS.md"|"$HOME/.claude/CLAUDE.md"|"$HOME/.pi/agent/AGENTS.md"|"$HOME/.codex/AGENTS.md")
+      return 0
+      ;;
+  esac
+  return 1
+}
+
 # ── Status ────────────────────────────────────────────────────────────────
 status_one() {
   local src_rel="$1" target="$2"
@@ -91,7 +115,11 @@ status_one() {
       warn "  Symlink points elsewhere: $current"
     fi
   elif [ -e "$target" ]; then
-    warn "  Real file/dir (not a symlink)"
+    if is_user_master "$target"; then
+      warn "  User master file preserved; reconcile policy before linking"
+    else
+      warn "  Real file/dir (not a symlink)"
+    fi
   else
     info "  Does not exist"
   fi
@@ -118,6 +146,12 @@ sync_one() {
 
   # Create target directory if needed
   mkdir -p "$target_dir"
+
+  # User master files are external scope; never replace them with repository policy.
+  if [ -e "$target" ] && [ ! -L "$target" ] && is_user_master "$target"; then
+    warn "Preserved user master file: $target"
+    return
+  fi
 
   # If target is a real file/dir (not a symlink), back it up
   if [ -e "$target" ] && [ ! -L "$target" ]; then
@@ -159,7 +193,7 @@ unlink_one() {
   local backup_base
   backup_base="$(basename "$target")"
   local latest_backup
-  latest_backup="$(ls -t "${backup_dir}/${backup_base}.bak."* 2>/dev/null | head -1 || true)"
+  latest_backup="$(ls -td "${backup_dir}/${backup_base}.bak."* 2>/dev/null | head -1 || true)"
 
   if [ -n "$latest_backup" ] && [ -e "$latest_backup" ]; then
     mv "$latest_backup" "$target"
@@ -185,7 +219,7 @@ case "${1:-}" in
   --help|-h)
     echo "Usage: $(basename "$0") [--status|--unlink|--help]"
     echo
-    echo "  (no flag)   Create/update all symlinks (backs up existing files)"
+    echo "  (no flag)   Create/update managed symlinks; preserve user master files"
     echo "  --status    Show current symlink state"
     echo "  --unlink    Remove symlinks, restore latest backups"
     echo "  --help      Show this help"

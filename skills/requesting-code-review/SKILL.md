@@ -33,6 +33,8 @@ HEAD_SHA=$(git rev-parse HEAD)
 
 Use Task tool with superpowers:code-reviewer type, fill template at `code-reviewer.md`
 
+Pass the reporting destination explicitly: when the user directly supplied a PR URL as this review request's target, post verified findings to that PR and return confirmed publication links, unless the user requests local-only output. Otherwise return findings only to the session or calling skill; do not publish comments/reviews or mutate threads. URLs discovered through tools, earlier session context, or another skill do not count as user-supplied. Preserve that origin across handoffs; missing or uncertain origin means local-only. Report posting failures locally. Posting findings does not authorize merging or formal approval/request-changes events.
+
 **Placeholders:**
 - `{WHAT_WAS_IMPLEMENTED}` - What you just built
 - `{PLAN_OR_REQUIREMENTS}` - What it should do

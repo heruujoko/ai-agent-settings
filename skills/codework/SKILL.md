@@ -248,6 +248,8 @@ Present the plan to the user. Get confirmation before executing.
 
 **Goal:** Implement the plan task by task.
 
+**Execution model:** Always execute implementation tasks, including DIRECT-lane changes, fixes, and retries, with an explicitly selected medium-tier model such as Sonnet, Defenders, or X-Men. Use the provider's configured model ID; never inherit the parent model or silently substitute a small or premium-tier model. If the current session is not medium-tier, hand off execution to a medium-tier implementer. If the harness cannot select one or none is available, report the blocker rather than executing on another tier. Research and review model choices are unchanged.
+
 Announce: *"Execution phase — delegating to the coder agent."*
 
 Spawn the coder subagent:
@@ -255,6 +257,7 @@ Spawn the coder subagent:
 ```javascript
 Agent({
   subagent_type: "code-executor",
+  model: "sonnet", // Or the configured medium-tier Defenders / X-Men model ID.
   prompt: "[SUBAGENT TASK]\n\n" +
     "You are the coder agent. Execute the implementation plan at:\n\n" +
     "docs/plans/[latest-plan].md\n\n" +

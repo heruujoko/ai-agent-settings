@@ -9,6 +9,8 @@ Execute plan by dispatching fresh subagent per task, with two-stage review after
 
 **Core principle:** Fresh subagent per task + two-stage review (spec then quality) = high quality, fast iteration
 
+**Execution model:** Always explicitly select a medium-tier model such as Sonnet, Defenders, or X-Men for every implementer dispatch, including fixes and retries. Use the provider's configured model ID; never inherit the parent model or silently substitute a small or premium-tier model. If the harness cannot select one or none is available, report the blocker rather than executing on another tier. Research and review model choices are unchanged.
+
 ## When to Use
 
 ```dot

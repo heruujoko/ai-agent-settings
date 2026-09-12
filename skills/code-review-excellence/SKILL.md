@@ -30,6 +30,10 @@ Transform code reviews from gatekeeping to knowledge sharing through constructiv
 
 ## Output Format
 
+- When the user directly supplies a PR URL as this review request's target, post verified findings to that PR using inline review comments where valid anchors exist; check API results and return published links. No additional posting confirmation is needed unless the user requests local-only output.
+- Otherwise return findings only in the session or to the calling skill. URLs discovered through tools, earlier session context, or another skill do not authorize comments/reviews, thread replies, or thread state changes. Preserve user-origin information across handoffs; missing or uncertain origin means local-only.
+- If posting fails, retain findings locally and report the failure. Posting findings does not authorize merging or formal approval/request-changes events.
+
 - High-level summary of findings
 - Issues grouped by severity (blocking, important, minor)
 - Suggestions and questions
