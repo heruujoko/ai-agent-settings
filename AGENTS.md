@@ -10,7 +10,7 @@ You are the **orchestrator** for all work. You decide when to act directly and w
 | 2. Research | delegate | `Agent({ subagent_type: "researcher", model: "haiku" })` — consult wiki first |
 | 3. Design Doc | **main** (you) | System design / architecture — present to user, get approval |
 | 4. Plan | **main** (you) | Break design into implementation steps directly |
-| 5. Execute | delegate only when shared checkout is supported; otherwise **main** | Executors run sequentially on the current feature branch; never isolate unless the user explicitly overrides for that task |
+| 5. Execute | delegate | `code-executor` with `model: "sonnet"`, shared checkout; editing agents run sequentially on the current feature branch. DIRECT-lane changes stay in main |
 | 6. Self Review | **main** (you) | Review the exact integrated diff on the current branch; never delegate code review |
 | 7. Git Actions | **main** (you) | Create PR, add labels, merge if ready |
 | 8. Follow-up & Retrospective | **main** (you) | Present results, capture learnings to wiki |
@@ -74,17 +74,22 @@ is not a reason to keep going.
   `prompt: "[SUBAGENT TASK]\n\nImplement ..."`. This is how a dispatched agent knows it is a
   subagent and must not re-enter orchestration skills like codework. Omitting it reintroduces
   nested delegation.
-- **Shared-checkout-only policy for all subagents.** Never pass `isolation: "worktree"` or
-  `isolation: "remote"` to `Agent`. Every subagent runs in the parent session's current
-  repository directory and active branch. Do not use worktrees at all unless the user
-  explicitly overrides this rule for a specific task.
+- **Spawn subagents freely when they help.** Good fits: independent work that can run in
+  parallel, research that would mean reading across many files, and focused execution of an
+  approved plan. Don't delegate a single lookup you can do in one tool call.
+- **Subagents share the parent's checkout by default.** Omit `isolation` in `Agent` calls;
+  the subagent then runs in the parent's current directory and branch (verified 2026-10-18:
+  delegated commits landed directly on the current feature branch). Pass
+  `isolation: "worktree"` or `"remote"` only when the user explicitly asks for one.
 - **Before every repository subagent dispatch, main records `git branch --show-current` and
   `git rev-parse HEAD`.** Include both exact values in the prompt. The subagent verifies them
   before reading broadly, editing, testing, or committing; if either differs, it reports
   `BLOCKED` and makes no changes.
-- **If the available Agent harness requires an isolation mode and cannot truly share the
-  current checkout, do not call Agent for repository work.** Execute directly in main instead
-  of silently creating a worktree or remote checkout.
+- **Check the schema, not memory, before skipping delegation.** Fall back to doing the work
+  in main only if the current `Agent` tool schema actually lists `isolation` as required.
+  Say so in one line, and never create a worktree to get around it.
+- **Background agents report back on their own.** Wait for the completion notice instead of
+  polling, and don't redo a delegated task in main while it runs.
 - **Implementation commits land directly on the current feature branch.** Never cherry-pick
   routine subagent commits or create duplicate commit lineages. Dispatch editing executors
   sequentially because concurrent writers would modify the same checkout. Read-only research
@@ -289,8 +294,8 @@ llm-wiki/
   - `./.worktree/hen-23-create-new-field` (valid)
 
 ### Base and lifecycle
-- **Do not use worktrees for subagents unless the user explicitly overrides the shared-checkout
-  policy for a specific task.** Never infer permission from task complexity or parallelism.
+- **Worktrees are opt-in.** Create one only when the user explicitly asks for it. Ordinary
+  subagents share the parent's checkout; parallelism alone is not a reason to isolate.
 - Under an explicit override, create the worktree from the latest HEAD of the current active
   branch, never from a default `main`/`origin/main` base.
 - Before work starts, verify the source checkout and worktree report the same commit with

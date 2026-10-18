@@ -77,10 +77,14 @@ This is what lets the dispatched agent detect it is a subagent and refuse to re-
 codework. Skipping the prefix reintroduces nested delegation. Every prompt template below
 already includes it — keep it there.
 
-**Never pass `isolation`.** Subagents work in the current directory on the current branch,
-same as the main thread. An isolated worktree means the agent cannot see or edit the files
-you are working on, and its commits land on a branch you did not ask for. Only use isolation
-when the user explicitly asks for parallel isolated work.
+**Omit `isolation`.** Subagents then share the current directory and branch with main. An
+isolated worktree means the agent cannot see or edit the files you are working on, and its
+commits land on a branch you did not ask for. Pass isolation only when the user explicitly
+asks for it. If the `Agent` schema in the current session actually requires `isolation`, do
+the work in main and say so in one line; never create a worktree to get around it.
+
+**Spawn freely when it helps.** Delegate independent or parallel work, broad research, and
+plan execution. Read-only agents may run concurrently; editing agents run one at a time.
 
 **Bound every review prompt.** A reviewer without limits will keep finding things:
 
@@ -123,9 +127,9 @@ Only after Step 0 routes to **FULL FLOW**.
 │  5. EXECUTE       →  delegate to code-executor               │
 │     Implement plan task-by-task                             │
 │                        ↓                                     │
-│  6. SELF REVIEW  →  delegate to code-reviewer (READ-ONLY)    │
-│     Review against design doc and acceptance criteria        │
-│     Reports findings → main decides how to act              │
+│  6. SELF REVIEW  →  YOU (main), never delegated              │
+│     Review the integrated diff against acceptance criteria   │
+│     Re-run tests yourself                                   │
 │                        ↓                                     │
 │  7. GIT ACTIONS  →  YOU (main)                               │
 │     Create PR, add labels, merge if ready                    │
@@ -248,7 +252,7 @@ Present the plan to the user. Get confirmation before executing.
 
 **Goal:** Implement the plan task by task.
 
-**Execution model:** Always execute implementation tasks, including DIRECT-lane changes, fixes, and retries, with an explicitly selected medium-tier model such as Sonnet, Defenders, or X-Men. Use the provider's configured model ID; never inherit the parent model or silently substitute a small or premium-tier model. If the current session is not medium-tier, hand off execution to a medium-tier implementer. If the harness cannot select one or none is available, report the blocker rather than executing on another tier. Research and review model choices are unchanged.
+**Execution model:** Delegated implementation uses `model: "sonnet"` explicitly (the local settings map Sonnet to the medium-tier model). DIRECT-lane changes stay in main and never block on subagent availability. Don't ask the user to switch the main session's model.
 
 Announce: *"Execution phase — delegating to the code-executor agent."*
 
@@ -283,48 +287,29 @@ Agent({
 
 ---
 
-### Step 6 — SELF REVIEW (Delegate, READ-ONLY)
+### Step 6 — SELF REVIEW (You — Main, never delegated)
 
-**Goal:** Review the implementation against the design doc and acceptance criteria.
+**Goal:** Review the integrated diff against the design doc and acceptance criteria.
 
-Announce: *"Review phase — delegating to the code-reviewer agent."*
+Announce: *"Review phase — reviewing the integrated diff myself."*
 
-Spawn a code-reviewer subagent:
+1. Read the exact commit range on the current branch (`git diff <base>..HEAD`).
+2. Check it against the design doc, plan, and acceptance criteria.
+3. Re-run the test suite and any demo or smoke check yourself. Subagent reports are
+   secondhand.
+4. Block only on defects in the lines this change touched. Pre-existing issues and
+   speculative hardening become follow-ups. At most 3 blockers, each with file:line and a
+   concrete failure scenario.
 
-```javascript
-Agent({
-  subagent_type: "code-reviewer",
-  prompt: "[SUBAGENT TASK]\n\n" +
-    "You are the code-reviewer agent. Review the implementation against the design doc.\n\n" +
-    "⚠️  YOU ARE READ-ONLY. Do NOT edit, create, or delete any files.\n" +
-    "Do not attempt fixes. Report findings only.\n\n" +
-    "Block only on defects in the lines this change touched. Pre-existing issues and\n" +
-    "speculative hardening → list as follow-ups, do not block. Return APPROVED or at\n" +
-    "most 3 blockers, each with file:line and a concrete failure scenario.\n\n" +
-    "1. Read: docs/plans/[latest-design-doc].md\n" +
-    "2. Read: docs/plans/[latest-plan].md\n" +
-    "3. Review the changed files — check:\n" +
-    "   - Does the code match the design doc?\n" +
-    "   - Are all acceptance criteria met?\n" +
-    "   - Are there failing tests?\n" +
-    "   - Any security concerns, performance issues, or code quality problems?\n" +
-    "4. Report findings: APPROVED / NEEDS-FIX\n" +
-    "5. If NEEDS-FIX: list specific changes required with file:line\n\n" +
-    "Return your review report inline.",
-  description: "Code Review: [topic]",
-  run_in_background: false,
-})
-```
-
-> **Why read-only?** The reviewer observes the dirty working tree from Step 5. If it tries
-> to fix what it finds, two agents write the same checkout without coordination — the
-> hkdev/backend failure mode. The reviewer reports; the orchestrator decides.
+> **Why main?** Main already holds the design context and is the only one who can see the
+> whole integrated result. A delegated reviewer re-reads cold and can't verify the claims
+> of the executor it is reviewing.
 
 #### After Review: Triage Loop-Back
 
-If the reviewer returns APPROVED → proceed to Step 7.
+If there are no blockers → proceed to Step 7.
 
-If NEEDS-FIX, you (main) triage the findings:
+Otherwise, triage the findings:
 
 | Finding severity | Action |
 |---|---|
@@ -410,7 +395,7 @@ You (main) handle the PR workflow:
 | 2. Research | delegate | `researcher` subagent (shared checkout, model: haiku, consult wiki first) | Research findings |
 | 3. Design Doc | **main** | — | Approved system design |
 | 4. Plan | **main** | — | Implementation plan in `docs/plans/` |
-| 5. Execute | delegate | `code-executor` subagent (shared checkout) | Code, commits |
-| 6. Self Review | delegate | `code-reviewer` subagent (READ-ONLY) | Review report |
+| 5. Execute | delegate | `code-executor`, `model: "sonnet"`, no `isolation` | Code, commits |
+| 6. Self Review | **main** | — (never delegated) | Blockers or approval, tests re-run |
 | 7. Git Actions | **main** | — | PR created/merged |
 | 8. Follow-up & Retrospective | **main** | — | Summary to user + wiki learnings |

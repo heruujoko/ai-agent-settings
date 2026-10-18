@@ -1,7 +1,20 @@
 # Feedback: medium-tier execution in shared-checkout subagents
 
 Date: 2026-09-12
-Status: diagnosis and proposed corrections; no harness or skill configuration changed
+Status: resolved 2026-10-18. Kept below as the incident record.
+
+## Resolution (2026-10-18)
+
+The isolation-only schema was session-specific, not a permanent harness limit. In later
+sessions the `Agent` tool accepted calls with no `isolation` argument, and those subagents
+committed directly to the parent's feature branch in the parent's checkout (bpn-dev-ds-episodes,
+rate-limit episode). One session was wrongly skipped on the strength of this old note.
+
+Policy now in AGENTS.md and codework:
+- Spawn subagents freely when they help; omit `isolation` so they share the checkout.
+- Fall back to main only if the current schema actually requires `isolation`, and say so once.
+- Delegated implementation uses `model: "sonnet"`; DIRECT-lane work stays in main.
+- Review stays in main; worktrees remain opt-in.
 
 ## Required behavior
 

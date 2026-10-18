@@ -1,4 +1,5 @@
 ---
+name: researcher
 description: Research agent for investigation
 model: 9router/shield
 thinking: medium

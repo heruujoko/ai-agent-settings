@@ -209,9 +209,9 @@ Ready to implement auth feature
 ## Integration
 
 **Called by:**
-- **brainstorming** (Phase 4) - REQUIRED when design is approved and implementation follows
-- **subagent-driven-development** - REQUIRED before executing any tasks
-- **executing-plans** - REQUIRED before executing any tasks
+- **brainstorming**, **subagent-driven-development**, **executing-plans** - only when the user
+  explicitly asks for an isolated workspace. The default is the current feature branch, and
+  subagents share it.
 - Any skill needing isolated workspace
 
 **Pairs with:**
