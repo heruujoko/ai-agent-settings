@@ -63,10 +63,12 @@ assert_link "$TEST_HOME/.codex/skills" "$REPO_DIR/skills"
 assert_link "$TEST_HOME/.codex/commands" "$REPO_DIR/commands"
 
 for target in .agents/skills .claude/skills .pi/agent/skills .codex/skills; do
-  if [ ! -f "$TEST_HOME/$target/l3/SKILL.md" ]; then
-    echo "l3 skill not available through $target" >&2
-    exit 1
-  fi
+  for skill in l3 crew; do
+    if [ ! -f "$TEST_HOME/$target/$skill/SKILL.md" ]; then
+      echo "$skill skill not available through $target" >&2
+      exit 1
+    fi
+  done
 done
 
 if [ "$(find "$TEST_HOME" -name '*.bak.*' | wc -l | tr -d ' ')" != "0" ]; then
