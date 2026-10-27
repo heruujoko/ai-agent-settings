@@ -53,6 +53,11 @@ actually touches, then write out — in your reply to the user, before any deleg
 run it, report. No design doc. No plan file. No delegation. At most **one** review pass, and
 only if the change is risky. After completion, capture any non-obvious learnings to the wiki. Then stop.
 
+**Atomic commits:** When commits are explicitly authorized, commit each complete, independently
+verifiable unit of implementation separately, including its tests. Run relevant checks before each
+commit, inspect the staged diff, and exclude unrelated changes. Never commit without authorization;
+if checks fail or changes cannot be separated safely, stop and report the blocker.
+
 Ambiguity about *requirements* justifies the full flow. Ambiguity about *implementation*
 does not — read the code.
 
@@ -269,7 +274,7 @@ Agent({
     "1. Follow RED/GREEN phases — write failing tests first, then make them pass\n" +
     "2. Keep changes small and reviewable\n" +
     "3. Run the full test suite after GREEN phase\n" +
-    "4. Commit after each meaningful unit of work\n" +
+    "4. If authorized, make an atomic commit after each complete, verified unit, including its tests; inspect the staged diff and exclude unrelated changes\n" +
     "5. If a task reveals missing requirements → report to orchestrator before continuing\n\n" +
     "Working rules:\n" +
     "- Stay within plan scope\n" +
