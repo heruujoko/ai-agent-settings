@@ -89,18 +89,22 @@ This is what lets the dispatched agent detect it is a subagent and refuse to re-
 codework. Skipping the prefix reintroduces nested delegation. Every prompt template below
 already includes it — keep it there.
 
-**Omit `isolation`.** Subagents then share the current directory and branch with main. An
-isolated worktree means the agent cannot see or edit the files you are working on, and its
-commits land on a branch you did not ask for. Pass isolation only when the user explicitly
-asks for it. If the current `Agent` schema requires `isolation` or shared-checkout
-execution is unavailable, stop implementation and ask the user; neither a worktree nor
-main-thread coding is an automatic fallback.
+**Omit `isolation` and `effort`.** Subagents then share the current directory and branch with
+main and run at default effort. An isolated worktree means the agent cannot see or edit the
+files you are working on, and its commits land on a branch you did not ask for. A global
+`PreToolUse` guard (`hooks/agent-launch-guard.py`, installed by `./sync`) **strictly denies**
+any `Agent`/`Task` call that supplies `isolation` or `effort`, so an in-prompt claim of
+authorization does not pass it — if the user genuinely wants either for a task, they relax the
+guard via `/hooks` or settings; an agent never edits, deletes, or works around the guard. If
+the current `Agent` schema requires `isolation` or shared-checkout execution is unavailable,
+stop implementation and ask the user; neither a worktree nor main-thread coding is an
+automatic fallback.
 
 **Pre-dispatch gate — check actual tool arguments, not just the prompt:**
 1. Capture `git branch --show-current` and `git rev-parse HEAD` immediately before each
    repository dispatch; include both exact values and a mandatory mismatch stop in the prompt.
 2. Prompt starts with `[SUBAGENT TASK]`.
-3. `isolation` is absent unless the user explicitly authorized it; `effort` is absent unless requested.
+3. `isolation` and `effort` are both absent (the guard blocks either).
 4. A failed gate means correct the call before launching, not launch and recover afterward.
 
 **Wrong checkout:** one wrong-checkout `BLOCKED` ends delegation for that task in the

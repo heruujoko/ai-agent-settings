@@ -12,8 +12,10 @@ A tool accepting a launch does not prove shared-checkout access.
 ## Boundaries
 
 - Follow the current dispatch policy. Inspect the live Agent schema and actual arguments;
-  never infer that isolation is required from a past launch. Omit `isolation` and unrequested
-  `effort`. If shared-checkout launch is unavailable, stop and ask—do not create a worktree.
+  never infer that isolation is required from a past launch. Omit `isolation` and `effort` —
+  a global `PreToolUse` guard (`hooks/agent-launch-guard.py`) strictly denies either key, so a
+  launch carrying them is blocked before the agent starts. If shared-checkout launch is
+  unavailable, stop and ask—do not create a worktree.
 - After a wrong-checkout stop, this skill does not override the no-redispatch rule. Obtain
   explicit permission for a diagnostic attempt; the user's request to run this probe after
   that failure authorizes one bounded diagnostic, not implementation or repeated retries.

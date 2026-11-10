@@ -40,8 +40,19 @@ for target in "${MASTER_FILES[@]}"; do
   printf 'user scope: %s\n' "$target" > "$TEST_HOME/$target"
 done
 
+printf '%s\n' '{"model":"keep-model","hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"keep-hook"}]}]}}' > "$TEST_HOME/.claude/settings.json"
 HOME="$TEST_HOME" "$REPO_DIR/sync"
 HOME="$TEST_HOME" "$REPO_DIR/sync" # idempotency
+python3 -I - "$TEST_HOME/.claude/settings.json" <<'PY'
+import json, sys
+with open(sys.argv[1]) as source:
+    settings = json.load(source)
+assert settings['model'] == 'keep-model'
+assert settings['hooks']['SessionStart'][0]['hooks'][0]['command'] == 'keep-hook'
+entries = settings['hooks']['PreToolUse']
+assert len(entries) == 1 and entries[0]['matcher'] == '^(Agent|Task)$'
+assert entries[0]['hooks'][0]['onFailure'] == 'block'
+PY
 HOME="$TEST_HOME" "$REPO_DIR/sync" --status >/dev/null
 
 for target in "${MASTER_FILES[@]}"; do
@@ -54,6 +65,12 @@ assert_link "$TEST_HOME/.agents/skills" "$REPO_DIR/skills"
 assert_link "$TEST_HOME/.claude/agents" "$REPO_DIR/agents"
 assert_link "$TEST_HOME/.claude/skills" "$REPO_DIR/skills"
 assert_link "$TEST_HOME/.claude/commands" "$REPO_DIR/commands"
+assert_link "$TEST_HOME/.claude/hooks/agent-launch-guard.py" "$REPO_DIR/hooks/agent-launch-guard.py"
+printf '%s\n' '{"tool_name":"Agent","tool_input":{"prompt":"probe"}}' | HOME="$TEST_HOME" sh -c 'python3 -I "$HOME/.claude/hooks/agent-launch-guard.py"'
+if printf '%s\n' '{"tool_name":"Agent","tool_input":{"isolation":"worktree"}}' | HOME="$TEST_HOME" sh -c 'python3 -I "$HOME/.claude/hooks/agent-launch-guard.py"'; then
+  printf 'Installed guard allowed isolation\n' >&2
+  exit 1
+fi
 assert_link "$TEST_HOME/.pi/agent/agents" "$REPO_DIR/agents"
 assert_link "$TEST_HOME/.pi/agent/skills" "$REPO_DIR/skills"
 assert_link "$TEST_HOME/.pi/agent/commands" "$REPO_DIR/commands"
@@ -68,6 +85,12 @@ if [ "$(find "$TEST_HOME" -name '*.bak.*' | wc -l | tr -d ' ')" != "0" ]; then
 fi
 
 HOME="$TEST_HOME" "$REPO_DIR/sync" --unlink >/dev/null
+python3 -I - "$TEST_HOME/.claude/settings.json" <<'PY'
+import json, sys
+with open(sys.argv[1]) as source:
+    settings = json.load(source)
+assert settings == {'model': 'keep-model', 'hooks': {'SessionStart': [{'hooks': [{'type': 'command', 'command': 'keep-hook'}]}]}}
+PY
 
 for target in "${MASTER_FILES[@]}"; do
   assert_file "$TEST_HOME/$target" "user scope: $target"
@@ -77,6 +100,7 @@ for target in \
   "$TEST_HOME/.agents/agents" \
   "$TEST_HOME/.agents/skills" \
   "$TEST_HOME/.claude/agents" \
+  "$TEST_HOME/.claude/hooks/agent-launch-guard.py" \
   "$TEST_HOME/.pi/agent/agents" \
   "$TEST_HOME/.omp/agent/agents" \
   "$TEST_HOME/.codex/agents"

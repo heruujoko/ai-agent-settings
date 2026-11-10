@@ -110,8 +110,15 @@ process is not a reason to keep going; reducing ceremony does not move coding in
   `BLOCKED` and makes no changes.
 - **Pre-dispatch gate — inspect the actual arguments before every Agent call:** prompt
   starts with `[SUBAGENT TASK]`; repository branch and HEAD were just captured and are in
-  the prompt; `isolation` is absent unless explicitly authorized; `effort` is absent unless
-  requested. If a gate fails, correct the arguments before calling the tool.
+  the prompt; `isolation` and `effort` are both absent. If a gate fails, correct the
+  arguments before calling the tool. This gate is now enforced mechanically (see next bullet),
+  so a failed call is blocked before the agent starts rather than discovered after.
+- **A global `PreToolUse` guard (`hooks/agent-launch-guard.py`, installed by `./sync`) blocks
+  any `Agent`/`Task` call that supplies `isolation` or `effort`.** It is strict-deny: it does
+  not honor an in-prompt claim of authorization, because the repeated worktree launches it
+  prevents were constructed against that very instruction. To use `isolation` or `effort` for
+  a specific task, the user relaxes the guard explicitly via `/hooks` (or sets the field in
+  settings); an agent must not edit, delete, or work around the guard to get a call through.
 - **Check the schema, not memory.** If the current `Agent` schema requires `isolation`, or
   shared-checkout execution is unavailable, report the blocker and ask the user. Never
   create a worktree or take over implementation in main without explicit authorization.
