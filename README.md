@@ -11,7 +11,8 @@ Single source of truth for AI agent configurations across **Claude**, **Pi**, **
 | `agents/` | Portable agent role definitions shared by supported tools |
 | `skills/` | Skill definitions shared by supported tools and natively discovered by DSH |
 | `commands/` | Command definitions shared by Claude, Pi, and Codex |
-| `sync` | Symlink management script |
+| `hooks/` | Global `PreToolUse` Agent launch guard (strict-deny `isolation`/`effort`) |
+| `sync` | Symlink management script — also installs the guard into `~/.claude/settings.json` |
 
 ## Universal layout
 
@@ -40,6 +41,8 @@ Run the sync script to create or update all symlinks:
 
 The universal and DSH mappings are additive. Existing Claude, Pi, and Codex mappings remain unchanged and continue pointing directly to this repository.
 
+`./sync` also installs the global **Agent launch guard** (`hooks/agent-launch-guard.py`) into `~/.claude/settings.json` — a `PreToolUse` hook that strictly denies `Agent`/`Task` calls carrying `isolation` or `effort`. It merges non-destructively (preserves existing settings, is idempotent, and refuses to clobber malformed JSON) and is removed by `./sync --unlink`. Run `./sync --status` to confirm it is installed. This is what keeps subagents on the shared checkout across every machine that installs this repo.
+
 | Repo source | Target | Consumer |
 |---|---|---|
 | `./AGENTS.md` | `~/.agents/AGENTS.md` | Universal |
@@ -50,6 +53,7 @@ The universal and DSH mappings are additive. Existing Claude, Pi, and Codex mapp
 | `./agents/` | `~/.claude/agents` | Claude |
 | `./skills/` | `~/.claude/skills` | Claude |
 | `./commands/` | `~/.claude/commands` | Claude |
+| `./hooks/agent-launch-guard.py` | `~/.claude/hooks/agent-launch-guard.py` | Claude Agent launch guard (hook registered in `~/.claude/settings.json`) |
 | `./AGENTS.md` | `~/.pi/agent/AGENTS.md` | Legacy Pi |
 | `./agents/` | `~/.pi/agent/agents` | Legacy Pi |
 | `./skills/` | `~/.pi/agent/skills` | Legacy Pi |

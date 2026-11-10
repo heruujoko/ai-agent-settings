@@ -7,6 +7,20 @@ and review corrections. Knowing the fix or having a small diff is not permission
 in main. Main may edit plans, documentation, and policy directly; writing implementation
 code in main requires the user's explicit override for that task.
 
+### Delegation guard & cross-device setup
+
+A global `PreToolUse` guard — `hooks/agent-launch-guard.py`, installed by `./sync` into
+`~/.claude/settings.json` — **strictly denies** any `Agent`/`Task` call that supplies
+`isolation` or `effort`. It does not honor an in-prompt authorization claim; a task that
+genuinely needs one of those fields requires the user to relax the guard via `/hooks` or
+settings. An agent never edits, deletes, or works around the guard.
+
+This repository is the single source of truth for that setup. On a new or reinstalled device,
+clone it and run `./sync` once: it relinks `AGENTS.md`/`CLAUDE.md`, `agents/`, `skills/`, and
+`commands/`, and (re)installs the guard. `./sync --status` reports the guard; `./sync --unlink`
+removes the managed links and uninstalls it. The checkout contract (verify branch/HEAD, else
+`BLOCKED`) lives in `agents/*.md` and the skill set, so it ships to every session and device.
+
 ### The 8-Step Delegation Model
 
 | Step | Who | How |
