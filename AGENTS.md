@@ -81,6 +81,22 @@ is not a reason to keep going.
   the subagent then runs in the parent's current directory and branch (verified 2026-10-18:
   delegated commits landed directly on the current feature branch). Pass
   `isolation: "worktree"` or `"remote"` only when the user explicitly asks for one.
+- **The tool arguments decide where an agent runs, not the prompt text.** Writing "no
+  worktrees" in a prompt does nothing if `isolation` is set. Before every `Agent` call, check
+  the actual arguments: no `isolation`, and no `effort` unless asked. A worktree dispatch
+  starts from `origin/<default>`, not the feature branch, and cannot see uncommitted files,
+  so the branch/HEAD check fails and the agent correctly blocks (2026-10-23: about 50
+  relaunches of the same isolated call wasted a session before the work was done in main).
+- **Two identical failures means stop.** If two dispatches fail the same way, change the call
+  itself or ask the user. Never relaunch an unchanged call, and never respond to a failure
+  only by rewording the prompt.
+- **One wrong-checkout BLOCKED ends delegation for that task.** If an agent reports a
+  `worktree-agent-*` branch or a different checkout, do the task in main or ask the user. Do not
+  dispatch again in that session: the 2026-10-24 resume repeated the identical isolated call
+  six more times after these rules had been written.
+- **Never stop an agent you just launched.** A dispatch is followed by waiting for its
+  notification, not by `TaskStop`. Use `TaskStop` only for a user request or a confirmed
+  runaway, and pass the task id exactly as printed with no added text.
 - **Before every repository subagent dispatch, main records `git branch --show-current` and
   `git rev-parse HEAD`.** Include both exact values in the prompt. The subagent verifies them
   before reading broadly, editing, testing, or committing; if either differs, it reports
