@@ -24,7 +24,12 @@ Invoke `codework` when the user asks to:
 - "I want to create...", "let's add...", "can we build..."
 - Any task that involves code, a multi-step workflow, or delivery of a feature
 
-**Do NOT use** for simple one-off questions, file reads, quick edits, or documentation-only tasks.
+**Do NOT use** for simple one-off questions, file reads, or documentation/policy-only tasks.
+Small implementation changes still use this skill's short delegated path.
+
+**Ownership:** main plans, initiates, dispatches, decides, reviews, and verifies. Subagents
+write implementation code and tests, including small fixes and review corrections. Main
+may write documentation/policy; coding in main requires the user's explicit task override.
 
 ---
 
@@ -42,22 +47,23 @@ actually touches, then write out — in your reply to the user, before any deleg
 
 | Signal | Route |
 |---|---|
-| Bug with a known symptom; fix is understood after reading the code | **DIRECT** |
-| Debugging — cause not yet known | **DEBUG** — consult wiki first, then `systematic-debugging`, fix, capture learnings |
-| Trivial change: ≤ ~50 lines, ≤ 2 files, no new API/schema/dependency | **DIRECT** |
-| You already have enough context to write the fix now | **DIRECT** |
+| Bug with a known symptom; fix is understood after reading the code | **SHORT DELEGATED** |
+| Debugging — cause not yet known | **DEBUG** — consult wiki first, then `systematic-debugging`; delegate code/test edits |
+| Trivial change: ≤ ~50 lines, ≤ 2 files, no new API/schema/dependency | **SHORT DELEGATED** |
+| You already have enough context to specify the fix now | **SHORT DELEGATED** |
 | New feature, new capability, or unclear requirements | **FULL FLOW** |
 | Multi-component, architectural, or breaking change | **FULL FLOW** |
 
-**DIRECT lane:** state scope + acceptance criteria, make the change, add or update one test,
-run it, report. No design doc. No plan file. No delegation. At most **one** review pass, and
-only if the change is risky. After completion, capture any non-obvious learnings to the wiki. Then stop.
+**SHORT DELEGATED lane:** main states scope, acceptance criteria, and a short inline plan;
+one `code-executor` with `model: "sonnet"` implements the change and a runnable check.
+Main reviews the exact diff and reruns the check before reporting. No design doc, plan
+file, or full 8-step ceremony. Use the pre-dispatch gate below. Then stop.
 
 Ambiguity about *requirements* justifies the full flow. Ambiguity about *implementation*
 does not — read the code.
 
 If you find yourself in the full flow for something that turned out trivial, say so and
-drop to DIRECT. Sunk process is not a reason to continue.
+drop to SHORT DELEGATED. Reduce ceremony, not delegation; do not take over coding in main.
 
 ---
 
@@ -68,8 +74,14 @@ this skill — and anywhere else you delegate — starts its prompt with that li
 
 ```javascript
 Agent({
+  description: "Implement the scoped fix",
   subagent_type: "code-executor",
-  prompt: "[SUBAGENT TASK]\n\nImplement ...",
+  model: "sonnet",
+  prompt: "[SUBAGENT TASK]\n\n" +
+    "Expected branch: <just-captured branch>; HEAD: <just-captured SHA>. " +
+    "Verify both before reading broadly, editing, or testing; mismatch => BLOCKED, no changes.\n" +
+    "Implement <scope>; acceptance: <observable result>; run <check>. " +
+    "Do not commit, push, or delegate further. Return the diff summary and test output.",
 })
 ```
 
@@ -80,13 +92,28 @@ already includes it — keep it there.
 **Omit `isolation`.** Subagents then share the current directory and branch with main. An
 isolated worktree means the agent cannot see or edit the files you are working on, and its
 commits land on a branch you did not ask for. Pass isolation only when the user explicitly
-asks for it. If the `Agent` schema in the current session actually requires `isolation`, do
-the work in main and say so in one line; never create a worktree to get around it.
+asks for it. If the current `Agent` schema requires `isolation` or shared-checkout
+execution is unavailable, stop implementation and ask the user; neither a worktree nor
+main-thread coding is an automatic fallback.
+
+**Pre-dispatch gate — check actual tool arguments, not just the prompt:**
+1. Capture `git branch --show-current` and `git rev-parse HEAD` immediately before each
+   repository dispatch; include both exact values and a mandatory mismatch stop in the prompt.
+2. Prompt starts with `[SUBAGENT TASK]`.
+3. `isolation` is absent unless the user explicitly authorized it; `effort` is absent unless requested.
+4. A failed gate means correct the call before launching, not launch and recover afterward.
+
+**Wrong checkout:** one wrong-checkout `BLOCKED` ends delegation for that task in the
+session. Ask the user; do not redispatch or silently continue coding in main. The user
+may explicitly authorize one `probe-agents` diagnostic, not a real-task retry. Use that
+skill for unknown harnesses or failed integration before spending implementation tokens.
+Other identical dispatch failures stop after two attempts. Wait for completion notifications;
+do not poll, duplicate the agent's work, or stop a newly launched agent without cause.
 
 **Spawn freely when it helps.** Delegate independent or parallel work, broad research, and
 plan execution. Read-only agents may run concurrently; editing agents run one at a time.
 
-**Bound every review prompt.** A reviewer without limits will keep finding things:
+**Main owns all code review; never spawn a reviewer.** Bound the main-thread review:
 
 > Block only on defects in the lines this change touched. Pre-existing issues, unrelated
 > tech debt, and speculative hardening → list as follow-ups, do not block. Return APPROVED
@@ -109,7 +136,7 @@ Only after Step 0 routes to **FULL FLOW**.
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │  0. TRIAGE       →  YOU. Scope + acceptance criteria + route │
-│     DIRECT / DEBUG → do it now, skip everything below       │
+│     SHORT / DEBUG → delegate code; main reviews + verifies  │
 │                        ↓ (only if FULL FLOW)                 │
 │  1. BRAINSTORM   →  YOU (main orchestrator)                  │
 │     Back-and-forth with user to understand intent           │
@@ -175,6 +202,9 @@ Spawn a researcher subagent:
 Agent({
   subagent_type: "researcher",
   prompt: "[SUBAGENT TASK]\n\n" +
+    "Expected branch: <just-captured branch>; HEAD: <just-captured SHA>. " +
+    "Verify both before reading broadly or testing; mismatch => BLOCKED, no changes.\n" +
+    "Read-only research; do not edit, commit, or delegate further.\n" +
     "Investigate the codebase for context relevant to this task:\n\n" +
     "Topic: [from brainstorming/design doc]\n\n" +
     "Your job:\n" +
@@ -189,7 +219,6 @@ Agent({
     "Return your findings inline.",
   description: "Research: [brief topic from design doc]",
   model: "haiku",
-  run_in_background: false,
 })
 ```
 
@@ -252,7 +281,11 @@ Present the plan to the user. Get confirmation before executing.
 
 **Goal:** Implement the plan task by task.
 
-**Execution model:** Delegated implementation uses `model: "sonnet"` explicitly (the local settings map Sonnet to the medium-tier model). DIRECT-lane changes stay in main and never block on subagent availability. Don't ask the user to switch the main session's model.
+**Execution model:** All implementation uses `code-executor` with `model: "sonnet"`
+explicitly (the configured medium-tier model), including short tasks and review fixes.
+Keep the user's selected main model for orchestration. If dispatch is blocked, report it;
+do not ask for a model switch or silently take over coding. Main handles git actions
+only when authorized; executors leave changes uncommitted.
 
 Announce: *"Execution phase — delegating to the code-executor agent."*
 
@@ -261,15 +294,18 @@ Spawn the code-executor subagent:
 ```javascript
 Agent({
   subagent_type: "code-executor",
-  model: "sonnet", // Or the configured medium-tier Defenders / X-Men model ID.
+  model: "sonnet",
   prompt: "[SUBAGENT TASK]\n\n" +
+    "Expected branch: <just-captured branch>; HEAD: <just-captured SHA>. " +
+    "Verify both before reading broadly, editing, or testing; mismatch => BLOCKED, no changes.\n" +
+    "Do not commit, push, or delegate further.\n" +
     "You are the code-executor agent. Execute the implementation plan at:\n\n" +
     "docs/plans/[latest-plan].md\n\n" +
     "Read the plan carefully. Execute each task in order:\n" +
     "1. Follow RED/GREEN phases — write failing tests first, then make them pass\n" +
     "2. Keep changes small and reviewable\n" +
     "3. Run the full test suite after GREEN phase\n" +
-    "4. Commit after each meaningful unit of work\n" +
+    "4. Leave changes uncommitted; report changed files and test output\n" +
     "5. If a task reveals missing requirements → report to orchestrator before continuing\n\n" +
     "Working rules:\n" +
     "- Stay within plan scope\n" +
@@ -277,7 +313,6 @@ Agent({
     "- Do not silently fix unrelated issues\n" +
     "- Record blockers and assumptions clearly",
   description: "Execute: [topic from plan]",
-  run_in_background: false,
 })
 ```
 
@@ -293,7 +328,8 @@ Agent({
 
 Announce: *"Review phase — reviewing the integrated diff myself."*
 
-1. Read the exact commit range on the current branch (`git diff <base>..HEAD`).
+1. Read the exact integrated diff on the current branch: `git diff` / `git diff --cached`
+   for uncommitted work, plus `git diff <base>..HEAD` if the task includes commits.
 2. Check it against the design doc, plan, and acceptance criteria.
 3. Re-run the test suite and any demo or smoke check yourself. Subagent reports are
    secondhand.
@@ -313,7 +349,7 @@ Otherwise, triage the findings:
 
 | Finding severity | Action |
 |---|---|
-| Trivial fix (≤ ~5 lines, clear scope) | **You fix directly in main.** No re-delegation. Then re-run Step 6. |
+| Trivial fix (≤ ~5 lines, clear scope) | Resume the executor with a short correction; main reruns Step 6. |
 | Non-trivial fix (multi-file, needs design thought) | **Loop back to Step 5** (code-executor) with the reviewer's specific fix instructions. |
 | Blocked / unclear | **Escalate to user.** |
 
@@ -381,9 +417,9 @@ You (main) handle the PR workflow:
 |-----------|--------|
 | Review reveals design gap | Loop to Step 1 (brainstorm) for that section |
 | Review finds non-trivial issues | Loop to Step 5 (execute) with specific fix instructions |
-| Review finds trivial issues (≤5 lines) | Fix directly in main, then re-run Step 6 |
+| Review finds trivial issues (≤5 lines) | Resume executor with the correction; main reruns Step 6 |
 | User changes requirements mid-flow | Loop to Step 1 (brainstorm) — start over for affected parts |
-| User says "just fix this one thing" during a phase | Handle directly, don't restart the flow |
+| User says "just fix this one thing" during a phase | Short executor dispatch; don't restart the flow |
 | Review round 3 needed | Scope was wrong — return to user |
 
 ## Summary Cheat Sheet
@@ -395,7 +431,7 @@ You (main) handle the PR workflow:
 | 2. Research | delegate | `researcher` subagent (shared checkout, model: haiku, consult wiki first) | Research findings |
 | 3. Design Doc | **main** | — | Approved system design |
 | 4. Plan | **main** | — | Implementation plan in `docs/plans/` |
-| 5. Execute | delegate | `code-executor`, `model: "sonnet"`, no `isolation` | Code, commits |
+| 5. Execute | delegate | `code-executor`, `model: "sonnet"`, no `isolation` | Uncommitted code and test output |
 | 6. Self Review | **main** | — (never delegated) | Blockers or approval, tests re-run |
 | 7. Git Actions | **main** | — | PR created/merged |
 | 8. Follow-up & Retrospective | **main** | — | Summary to user + wiki learnings |
