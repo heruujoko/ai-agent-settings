@@ -115,6 +115,14 @@ process is not a reason to keep going; reducing ceremony does not move coding in
   A main-thread coding fallback requires the user's explicit override. The user may
   authorize one bounded `probe-agents` diagnostic to establish the harness behavior;
   that does not authorize redispatching real implementation or blind retries.
+- **Distinguish launch-time mismatch from in-flight HEAD drift.** A launch-time worktree
+  mismatch is a bad call — one such BLOCKED ends delegation for the task. In-flight drift is
+  different: if main commits to the shared branch while a dispatched agent is running, the
+  agent's HEAD check will fail and it will correctly block (observed 2026-11-10: a research
+  probe blocked at the stale HEAD, then succeeded once re-dispatched with the stable SHA).
+  That specific block permits one corrected re-dispatch with current branch/HEAD, because the
+  changed cause (the landed commit) has been fixed. It is not a blind retry: re-capture
+  identity, update both values in the prompt, and note the correction.
 - **Never stop an agent you just launched.** A dispatch is followed by waiting for its
   notification, not by `TaskStop`. Use `TaskStop` only for a user request or a confirmed
   runaway, and pass the task id exactly as printed with no added text.
