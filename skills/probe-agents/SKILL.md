@@ -31,6 +31,10 @@ A tool accepting a launch does not prove shared-checkout access.
 2. **Launch one minimal agent.** Use `[SUBAGENT TASK]`, the exact checkout identity, and
    the scoped instructions below. Follow local model routing; do not inherit an expensive
    main model accidentally. No nested delegation or orchestration skills. Keep output short.
+   While the probe runs, main makes no commits, merges, or branch switches on the shared
+   checkout — moving HEAD under a running agent produces a stale-identity BLOCKED that says
+   nothing about the harness (observed 2026-11-10). If that happens, it is a corrected
+   re-dispatch with the stable SHA, not a new probe result.
 3. **Agent verifies before writing.** Print physical working directory, Git top-level,
    branch, and HEAD. Any mismatch => `BLOCKED`, no file changes. On a match, create a new
    unique file with `mktemp` in the agreed repository root (`.agent-probe.XXXXXXXX`). Write
