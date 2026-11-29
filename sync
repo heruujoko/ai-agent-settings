@@ -45,6 +45,7 @@ LINKS=(
   "skills"                 "$HOME/.claude/skills"
   "commands"               "$HOME/.claude/commands"
   "hooks/agent-launch-guard.py" "$HOME/.claude/hooks/agent-launch-guard.py"
+  "hooks/mindset-wiring-hook.py" "$HOME/.claude/hooks/mindset-wiring-hook.py"
 
   # ── Legacy Pi ──
   "AGENTS.md"              "$HOME/.pi/agent/AGENTS.md"
@@ -101,7 +102,6 @@ status_one() {
   local src_abs="$REPO_DIR/$src_rel"
 
   printf "  %-30s → %s\n" "$src_rel" "$target"
-
   if [ ! -e "$src_abs" ]; then
     warn "  Source missing: $src_abs"
     return
@@ -130,7 +130,8 @@ status_one() {
 status() {
   echo -e "${CYAN}═══ Symlink Status ═══${NC}"
   foreach_link status_one
-  python3 -I "$REPO_DIR/hooks/agent-launch-guard.py" --status "$HOME/.claude/settings.json"
+  python3 -I "$REPO_DIR/hooks/agent-launch-guard.py" --status "$HOME/.claude/settings.json" || true
+  python3 -I "$REPO_DIR/hooks/mindset-wiring-hook.py" --status "$HOME/.claude/settings.json" || true
 }
 
 # ── Sync (create/update symlinks) ──────────────────────────────────────────
@@ -172,6 +173,7 @@ sync() {
   command -v python3 >/dev/null || { err "python3 is required for the global Agent guard"; return 1; }
   # Validate and merge settings before changing managed links; malformed JSON stays intact.
   python3 -I "$REPO_DIR/hooks/agent-launch-guard.py" --install "$HOME/.claude/settings.json"
+  python3 -I "$REPO_DIR/hooks/mindset-wiring-hook.py" --install "$HOME/.claude/settings.json"
   foreach_link sync_one
 }
 
@@ -211,6 +213,7 @@ unlink_one() {
 unlink() {
   echo -e "${CYAN}═══ Unlinking Symlinks ═══${NC}"
   python3 -I "$REPO_DIR/hooks/agent-launch-guard.py" --uninstall "$HOME/.claude/settings.json"
+  python3 -I "$REPO_DIR/hooks/mindset-wiring-hook.py" --uninstall "$HOME/.claude/settings.json"
   foreach_link unlink_one
 }
 

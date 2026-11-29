@@ -117,6 +117,12 @@ do not poll, duplicate the agent's work, or stop a newly launched agent without 
 **Spawn freely when it helps.** Delegate independent or parallel work, broad research, and
 plan execution. Read-only agents may run concurrently; editing agents run one at a time.
 
+**Mindset skills are part of this flow.** The `mindset-*` skills are not optional
+extras — invoke them at the phases their descriptions name (brainstorm, execute,
+review, commit). A mindset skill that exists but is never triggered is dead
+configuration; when adding a new `mindset-*` skill, wire it into the phase list
+below as part of installing it.
+
 **Main owns all code review in this flow; never spawn a reviewer.** The `code-reviewer`
 skill defines the stages; main runs them itself (its default invocation mode) and acts on
 the results. Bound the main-thread review:
@@ -186,8 +192,15 @@ Only after Step 0 routes to **FULL FLOW**.
    ```
    Skill({ name: "brainstorming" })
    ```
-4. The brainstorming skill handles the back-and-forth with the user, presents the design, and writes the design doc to `docs/plans/YYYY-MM-DD-<topic>-design.md`.
-5. Wait for user approval of the design doc before proceeding.
+4. Invoke the planning mindset skills before the back-and-forth:
+   ```
+   Skill({ name: "mindset-educate-me" })             # hypothesis before approach
+   Skill({ name: "mindset-feature-maze" })           # fit with the larger system
+   Skill({ name: "mindset-observability-by-design" }) # how will this look when it fails?
+   ```
+   Apply their lenses while asking questions and shaping the design.
+5. The brainstorming skill handles the back-and-forth with the user, presents the design, and writes the design doc to `docs/plans/YYYY-MM-DD-<topic>-design.md`.
+6. Wait for user approval of the design doc before proceeding.
 
 > **Key principle:** You (main) stay in the loop here. This is a conversation, not a delegation.
 > **Wiki integration:** Consult L2 (wiki) before L3 (external sources) to leverage accumulated knowledge.
@@ -309,10 +322,13 @@ Agent({
     "docs/plans/[latest-plan].md\n\n" +
     "Read the plan carefully. Execute each task in order:\n" +
     "1. Follow RED/GREEN phases — write failing tests first, then make them pass\n" +
-    "2. Keep changes small and reviewable\n" +
-    "3. Run the full test suite after GREEN phase\n" +
-    "4. Leave changes uncommitted; report changed files and test output\n" +
-    "5. If a task reveals missing requirements → report to orchestrator before continuing\n\n" +
+    "2. Keep changes small and reviewable (mindset-atomic-change)\n" +
+    "3. Make the work diagnosable when it fails — apply the observability questions\n" +
+    "   (what/who/why/when it breaks, who owns it) to new code paths\n" +
+    "   (mindset-observability-by-design)\n" +
+    "4. Run the full test suite after GREEN phase\n" +
+    "5. Leave changes uncommitted; report changed files and test output\n" +
+    "6. If a task reveals missing requirements → report to orchestrator before continuing\n\n" +
     "Working rules:\n" +
     "- Stay within plan scope\n" +
     "- Execute the approved plan exactly\n" +
@@ -346,6 +362,9 @@ Announce: *"Review phase — reviewing the integrated diff myself."*
 5. Block only on defects in the lines this change touched. Pre-existing issues and
    speculative hardening become follow-ups. At most 3 blockers, each with file:line and a
    concrete failure scenario.
+6. Apply the review-phase mindset lenses: `mindset-feature-maze` (does the change fit the
+   larger system?) and `mindset-observability-by-design` (can failures in the changed lines
+   be diagnosed?). Failures that cannot be answered are blockers in the changed lines.
 
 > **Why main?** Main already holds the design context and is the only one who can see the
 > whole integrated result. A delegated reviewer re-reads cold and can't verify the claims
@@ -438,11 +457,11 @@ You (main) handle the PR workflow:
 | Step | Who | Skill / Agent | Output |
 |------|-----|---------------|--------|
 | 0. Triage | **main** | — | Scope + acceptance criteria + route |
-| 1. Brainstorm | **main** | `brainstorming` skill (consult wiki first) | Design doc in `docs/plans/` |
+| 1. Brainstorm | **main** | `brainstorming` skill (consult wiki first) + planning mindsets: `mindset-educate-me`, `mindset-feature-maze`, `mindset-observability-by-design` | Design doc in `docs/plans/` |
 | 2. Research | delegate | `researcher` subagent (shared checkout, model: haiku, consult wiki first) | Research findings |
 | 3. Design Doc | **main** | — | Approved system design |
 | 4. Plan | **main** | — | Implementation plan in `docs/plans/` |
-| 5. Execute | delegate | `code-executor`, `model: "sonnet"`, no `isolation` | Uncommitted code and test output |
-| 6. Self Review | **main** | — (never delegated) | Blockers or approval, tests re-run |
-| 7. Git Actions | **main** | — | PR created/merged |
+| 5. Execute | delegate | `code-executor`, `model: "sonnet"`, no `isolation`; prompt carries `mindset-atomic-change` + `mindset-observability-by-design` | Uncommitted code and test output |
+| 6. Self Review | **main** | `mindset-feature-maze` + `mindset-observability-by-design` lenses (never delegated) | Blockers or approval, tests re-run |
+| 7. Git Actions | **main** | `mindset-atomic-change` when structuring commits | PR created/merged |
 | 8. Follow-up & Retrospective | **main** | — | Summary to user + wiki learnings |
