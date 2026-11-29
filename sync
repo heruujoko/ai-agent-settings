@@ -63,6 +63,33 @@ LINKS=(
   "commands"               "$HOME/.codex/commands"
 )
 
+# ── External skill sources ─────────────────────────────────────────────────
+# Cloned into .mindset/ (gitignored) and symlinked under skills/ so the
+# skills/ symlink each harness already points at picks them up.
+MINDSET_REPO="https://github.com/heruujoko/mindset.git"
+MINDSET_DIR="$REPO_DIR/.mindset"
+
+sync_mindset() {
+  if [ -d "$MINDSET_DIR/.git" ]; then
+    info "Updating mindset skills from $MINDSET_REPO"
+    git -C "$MINDSET_DIR" pull --ff-only -q \
+      || warn "Could not update .mindset (keeping existing clone)"
+  else
+    info "Cloning mindset skills from $MINDSET_REPO"
+    rm -rf "$MINDSET_DIR"
+    git clone -q "$MINDSET_REPO" "$MINDSET_DIR" \
+      || { err "Could not clone $MINDSET_REPO — mindset skills not installed"; return; }
+  fi
+  for skill_dir in "$MINDSET_DIR"/skills/*/; do
+    local name
+    name="$(basename "$skill_dir")"
+    # Replace any previous real dir/symlink atomically; -T keeps the link itself,
+    # not a file inside it (a trailing slash + existing dir would nest the link).
+    ln -sfnT "${skill_dir%/}" "$REPO_DIR/skills/$name"
+    ok "skills/$name → .mindset/skills/$name"
+  done
+}
+
 # ── Colors ────────────────────────────────────────────────────────────────
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -174,6 +201,7 @@ sync() {
   # Validate and merge settings before changing managed links; malformed JSON stays intact.
   python3 -I "$REPO_DIR/hooks/agent-launch-guard.py" --install "$HOME/.claude/settings.json"
   python3 -I "$REPO_DIR/hooks/mindset-wiring-hook.py" --install "$HOME/.claude/settings.json"
+  sync_mindset
   foreach_link sync_one
 }
 
@@ -215,6 +243,13 @@ unlink() {
   python3 -I "$REPO_DIR/hooks/agent-launch-guard.py" --uninstall "$HOME/.claude/settings.json"
   python3 -I "$REPO_DIR/hooks/mindset-wiring-hook.py" --uninstall "$HOME/.claude/settings.json"
   foreach_link unlink_one
+  # Remove mindset skill links (the .mindset clone itself is left in place).
+  for skill_link in "$REPO_DIR"/skills/mindset-* "$REPO_DIR"/skills/mindagent-*; do
+    if [ -L "$skill_link" ]; then
+      rm "$skill_link"
+      ok "Removed mindset skill link: $skill_link"
+    fi
+  done
 }
 
 # ── Main ──────────────────────────────────────────────────────────────────

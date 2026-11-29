@@ -1,3 +1,6 @@
 .DS_Store
 .agents/
 docs/
+.mindset/
+skills/mindset-*
+skills/mindagent-*
