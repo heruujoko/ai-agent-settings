@@ -1,20 +1,30 @@
-# Code Quality Reviewer Prompt Template
+# Code Quality Reviewer Dispatch
 
-Use this template when dispatching a code quality reviewer subagent.
+Use this when the code quality review for a task is delegated (harnesses that allow a
+review checkpoint subagent). The review itself is defined by the `code-reviewer` skill.
 
-**Purpose:** Verify implementation is well-built (clean, tested, maintainable)
+**Purpose:** Verify the implementation is well-built (correct, tested, maintainable,
+secure) against the task spec.
 
-**Only dispatch after spec compliance review passes.**
+**Only dispatch after the spec compliance review passes.**
 
 ```
-Task tool (superpowers:code-reviewer):
-  Use template at requesting-code-review/code-reviewer.md
+[SUBAGENT TASK]
 
-  WHAT_WAS_IMPLEMENTED: [from implementer's report]
-  PLAN_OR_REQUIREMENTS: Task N from [plan-file]
-  BASE_SHA: [commit before task]
-  HEAD_SHA: [current commit]
-  DESCRIPTION: [task summary]
+Expected branch: <just-captured branch>; HEAD: <just-captured SHA>.
+Verify both before reading broadly; mismatch => BLOCKED, no changes.
+
+You are the code quality reviewer for Task N of <plan file>.
+Run the code-reviewer skill's stages against this range:
+
+WHAT_WAS_IMPLEMENTED: [from implementer's report]
+PLAN_OR_REQUIREMENTS: Task N from [plan-file]
+BASE_SHA: [commit before task]
+HEAD_SHA: [current commit]
+DESCRIPTION: [task summary]
+MODE: caller — return findings to the caller; do not post to GitHub,
+       do not modify code, do not commit.
 ```
 
-**Code reviewer returns:** Strengths, Issues (Critical/Important/Minor), Assessment
+The reviewer returns P0–P3 findings with `file:line` and a verdict. The caller applies the
+fix loop (trivial → resume implementer; non-trivial → new dispatch; blocked → escalate).

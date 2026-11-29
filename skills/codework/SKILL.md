@@ -117,7 +117,9 @@ do not poll, duplicate the agent's work, or stop a newly launched agent without 
 **Spawn freely when it helps.** Delegate independent or parallel work, broad research, and
 plan execution. Read-only agents may run concurrently; editing agents run one at a time.
 
-**Main owns all code review; never spawn a reviewer.** Bound the main-thread review:
+**Main owns all code review in this flow; never spawn a reviewer.** The `code-reviewer`
+skill defines the stages; main runs them itself (its default invocation mode) and acts on
+the results. Bound the main-thread review:
 
 > Block only on defects in the lines this change touched. Pre-existing issues, unrelated
 > tech debt, and speculative hardening → list as follow-ups, do not block. Return APPROVED
@@ -328,22 +330,27 @@ Agent({
 
 ### Step 6 — SELF REVIEW (You — Main, never delegated)
 
-**Goal:** Review the integrated diff against the design doc and acceptance criteria.
+**Goal:** Review the integrated diff against the design doc and acceptance criteria,
+following the `code-reviewer` skill (its stages: intent → scope bound → correctness +
+local conventions → security pass via the `security-audit` skill → feedback routing).
 
 Announce: *"Review phase — reviewing the integrated diff myself."*
 
 1. Read the exact integrated diff on the current branch: `git diff` / `git diff --cached`
    for uncommitted work, plus `git diff <base>..HEAD` if the task includes commits.
 2. Check it against the design doc, plan, and acceptance criteria.
-3. Re-run the test suite and any demo or smoke check yourself. Subagent reports are
+3. Run the `security-audit` skill's guidance pass scoped to the diff (escalate to a scoped
+   full audit per that skill when the diff touches a trust boundary).
+4. Re-run the test suite and any demo or smoke check yourself. Subagent reports are
    secondhand.
-4. Block only on defects in the lines this change touched. Pre-existing issues and
+5. Block only on defects in the lines this change touched. Pre-existing issues and
    speculative hardening become follow-ups. At most 3 blockers, each with file:line and a
    concrete failure scenario.
 
 > **Why main?** Main already holds the design context and is the only one who can see the
 > whole integrated result. A delegated reviewer re-reads cold and can't verify the claims
-> of the executor it is reviewing.
+> of the executor it is reviewing. Other harnesses may run the `code-reviewer` skill in its
+> caller mode; in this flow the review decision stays with main.
 
 #### After Review: Triage Loop-Back
 

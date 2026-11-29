@@ -9,7 +9,7 @@ Single source of truth for AI agent configurations across **Claude**, **Pi**, **
 | `AGENTS.md` | Orchestrator delegation model + LLM wiki (Karpathy pattern) — shared policy for Universal, DSH, Pi, and Codex |
 | `CLAUDE.md` | Symlink to `AGENTS.md` — used by Claude |
 | `agents/` | Portable agent role definitions shared by supported tools |
-| `skills/` | Skill definitions shared by supported tools and natively discovered by DSH |
+| `skills/` | Skill definitions shared by supported tools and natively discovered by DSH — includes the vendored Cloudflare `security-audit` skill (MIT, commit `c1c8a8c`), triggered by the `code-reviewer` skill's security pass |
 | `commands/` | Command definitions shared by Claude, Pi, and Codex |
 | `hooks/` | Global `PreToolUse` Agent launch guard (strict-deny `isolation`/`effort`) |
 | `sync` | Symlink management script — also installs the guard into `~/.claude/settings.json` |

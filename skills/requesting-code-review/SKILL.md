@@ -1,107 +1,53 @@
 ---
 name: requesting-code-review
-description: Use when completing tasks, implementing major features, or before merging to verify work meets requirements
+description: Use when a completed task or feature needs a review checkpoint before proceeding, or when deciding how and where to request code review for branch changes.
 ---
 
 # Requesting Code Review
 
-Dispatch superpowers:code-reviewer subagent to catch issues before they cascade.
-
-**Core principle:** Review early, review often.
+**Core principle:** Review early, review often. The review itself is defined by the
+`code-reviewer` skill — load it and run its five stages (intent → scope bound → correctness
++ local conventions → security pass via `security-audit` → routing). This skill only decides
+*when* to request and *how to call*.
 
 ## When to Request Review
 
 **Mandatory:**
 - After each task in subagent-driven development
-- After completing major feature
+- After completing a major feature
 - Before merge to main
 
 **Optional but valuable:**
 - When stuck (fresh perspective)
 - Before refactoring (baseline check)
-- After fixing complex bug
+- After fixing a complex bug
 
 ## How to Request
 
-**1. Get git SHAs:**
-```bash
-BASE_SHA=$(git rev-parse HEAD~1)  # or origin/main
-HEAD_SHA=$(git rev-parse HEAD)
-```
-
-**2. Dispatch code-reviewer subagent:**
-
-Use Task tool with superpowers:code-reviewer type, fill template at `code-reviewer.md`
-
-Pass the reporting destination explicitly: when the user directly supplied a PR URL as this review request's target, post verified findings to that PR and return confirmed publication links, unless the user requests local-only output. Otherwise return findings only to the session or calling skill; do not publish comments/reviews or mutate threads. URLs discovered through tools, earlier session context, or another skill do not count as user-supplied. Preserve that origin across handoffs; missing or uncertain origin means local-only. Report posting failures locally. Posting findings does not authorize merging or formal approval/request-changes events.
-
-**Placeholders:**
-- `{WHAT_WAS_IMPLEMENTED}` - What you just built
-- `{PLAN_OR_REQUIREMENTS}` - What it should do
-- `{BASE_SHA}` - Starting commit
-- `{HEAD_SHA}` - Ending commit
-- `{DESCRIPTION}` - Brief summary
-
-**3. Act on feedback:**
-- Fix Critical issues immediately
-- Fix Important issues before proceeding
-- Note Minor issues for later
-- Push back if reviewer is wrong (with reasoning)
-
-## Example
-
-```
-[Just completed Task 2: Add verification function]
-
-You: Let me request code review before proceeding.
-
-BASE_SHA=$(git log --oneline | grep "Task 1" | head -1 | awk '{print $1}')
-HEAD_SHA=$(git rev-parse HEAD)
-
-[Dispatch superpowers:code-reviewer subagent]
-  WHAT_WAS_IMPLEMENTED: Verification and repair functions for conversation index
-  PLAN_OR_REQUIREMENTS: Task 2 from docs/plans/deployment-plan.md
-  BASE_SHA: a7981ec
-  HEAD_SHA: 3df7661
-  DESCRIPTION: Added verifyIndex() and repairIndex() with 4 issue types
-
-[Subagent returns]:
-  Strengths: Clean architecture, real tests
-  Issues:
-    Important: Missing progress indicators
-    Minor: Magic number (100) for reporting interval
-  Assessment: Ready to proceed
-
-You: [Fix progress indicators]
-[Continue to Task 3]
-```
-
-## Integration with Workflows
-
-**Subagent-Driven Development:**
-- Review after EACH task
-- Catch issues before they compound
-- Fix before moving to next task
-
-**Executing Plans:**
-- Review after each batch (3 tasks)
-- Get feedback, apply, continue
-
-**Ad-Hoc Development:**
-- Review before merge
-- Review when stuck
+1. Determine the mode from the user's origin:
+   - **The user supplied a PR URL or number for this review** → PR mode: the
+     `code-reviewer` skill posts verified findings with `gh`.
+   - **Otherwise** → caller or local mode: findings are returned to the session or the
+     calling agent. No posting. A PR URL found through tools or earlier context does not
+     authorize publishing.
+2. Capture the range: for a PR or remote branch, the SHAs from `gh pr view`
+   (`baseRefOid`/`headRefOid`) — no `git fetch`, no checkout; only for a local review,
+   `BASE_SHA` (merge base or origin/main) and `HEAD_SHA` (`git rev-parse HEAD`).
+   Include the plan/requirements reference.
+3. Invoke the `code-reviewer` skill on that range, passing the discovered intent and the
+   mode. In this repository's orchestration, main runs the stages itself; other flows may
+   invoke the skill in caller mode and act on the returned findings as the review result.
+4. Act on feedback:
+   - Fix P0/P1/P2 findings before proceeding.
+   - Note P3 findings as follow-ups.
+   - Push back with technical reasoning when a finding is wrong.
 
 ## Red Flags
 
 **Never:**
 - Skip review because "it's simple"
-- Ignore Critical issues
-- Proceed with unfixed Important issues
-- Argue with valid technical feedback
+- Ignore P0/P1/P2 findings
+- Proceed with unverified "it's fixed" claims
 
-**If reviewer wrong:**
-- Push back with technical reasoning
-- Show code/tests that prove it works
-- Request clarification
-
-See template at: requesting-code-review/code-reviewer.md
+**If a finding is wrong:** show the code or test that proves it; do not argue without
+evidence.

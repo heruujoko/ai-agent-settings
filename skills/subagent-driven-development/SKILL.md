@@ -234,7 +234,7 @@ Done!
 **Required workflow skills:**
 - **superpowers:using-git-worktrees** - Only when the user explicitly asks for an isolated workspace; subagents share the current checkout by default
 - **superpowers:writing-plans** - Creates the plan this skill executes
-- **superpowers:requesting-code-review** - Code review template for reviewer subagents
+- **requesting-code-review** - When to request a review checkpoint and which mode (caller, PR, or local) it runs in; the review stages themselves are the `code-reviewer` skill
 - **superpowers:finishing-a-development-branch** - Complete development after all tasks
 
 **Subagents should use:**

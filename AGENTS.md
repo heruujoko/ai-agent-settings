@@ -150,11 +150,17 @@ process is not a reason to keep going; reducing ceremony does not move coding in
   routine subagent commits or create duplicate commit lineages. Dispatch editing executors
   sequentially because concurrent writers would modify the same checkout. Read-only research
   agents may run concurrently when they cannot mutate repository state.
-- **All code review stays in main for every repository.** Never delegate code review or
-  re-review to `code-reviewer` or any other subagent. Review the exact current feature-branch
-  commit range directly in main. Bound main-thread review to changed lines: pre-existing
-  issues become follow-ups, cap at 3 blockers and 2 rounds, and return to the user if a 3rd
-  round is needed.
+- **Code review stays in main during orchestration.** Main reviews the exact current
+  feature-branch commit range directly, following the `code-reviewer` skill's stages. In
+  this repository, do not delegate the review decision to a subagent. When a harness or
+  external flow invokes the `code-reviewer` skill as a subagent (its caller mode), the
+  subagent returns findings to the calling agent, which remains the review decision point;
+  the subagent never posts to GitHub, merges, or approves. Bound every review to changed
+  lines: pre-existing issues become follow-ups, cap at 3 blockers and 2 rounds, and return
+  to the user if a 3rd round is needed. Reviews are remote-first by default: when the
+  target is a PR or branch, use `gh` (view/diff/api) and never `fetch`, `checkout`, or
+  clone the branch under review — do not ask; local working-tree review happens only when
+  the user explicitly asks.
 - **Explicit override lifecycle:** only when the user explicitly authorizes a worktree for a
   specific task, base it on the latest HEAD of the current active branch, verify source and
   worktree HEAD equality before work, then remove the worktree and temporary branch
