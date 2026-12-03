@@ -1,0 +1,14 @@
+{
+  "name": "agent-stack",
+  "description": "Unified agent skills, hooks, and tool adjudicator for Claude Code",
+  "owner": {
+    "name": "herujokoutomo"
+  },
+  "plugins": [
+    {
+      "name": "agent-stack",
+      "source": ".",
+      "description": "Unified agent skills, hooks, and tool adjudicator for Claude Code"
+    }
+  ]
+}
