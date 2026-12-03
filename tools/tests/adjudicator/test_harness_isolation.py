@@ -80,6 +80,42 @@ class HarnessIsolationTests(HomeTestCase):
         self.assertEqual(cfg_present["safe_commands"], ["git status"])
         self.assertEqual(profiles.load(self.home, harness="codex")["name"], "office-design")
 
+    def test_omp_reads_only_omp_store_when_present_and_absent(self):
+        # Populate claude, agy, and codex; omp absent
+        self._write_harness_config("claude", {"safe_tools": ["Read"], "safe_commands": ["pwd"]})
+        self._write_harness_config("agy", {"safe_tools": ["read_file"], "safe_commands": ["pwd"]})
+        self._write_harness_config("codex", {"safe_tools": ["Glob"], "safe_commands": ["pwd"]})
+        profiles.switch("browsing", self.home, harness="claude")
+        profiles.switch("office-design", self.home, harness="agy")
+        profiles.switch("browsing", self.home, harness="codex")
+
+        # OMP mode & payload support
+        self.assertEqual(adjudicator.parse_mode(["--omp"]), "omp")
+        payload = {"tool_name": "Bash", "tool_input": {"command": "pwd"}, "cwd": "/tmp"}
+        self.assertEqual(adjudicator.normalize_payload(payload, harness="omp"), payload)
+
+        # OMP absent -> gets omp defaults, never claude/agy/codex
+        cfg_absent = adjudicator.load_config(env=clean_env(self.home), harness="omp", home=self.home)
+        self.assertEqual(cfg_absent["safe_tools"], adjudicator.DEFAULT_SAFE_TOOLS)
+        self.assertEqual(cfg_absent["safe_commands"], adjudicator.DEFAULT_SAFE_COMMANDS)
+        self.assertEqual(profiles.load(self.home, harness="omp")["name"], "developer")
+        self.assertEqual(
+            profiles.store_path(self.home, harness="omp"),
+            os.path.join(self.home, ".omp", "agent-stack", "profiles.json"),
+        )
+
+        # OMP present -> reads only ~/.omp/agent-stack/{config.json,profiles.json}
+        self._write_harness_config("omp", {"safe_tools": ["Read"], "safe_commands": ["git status"]})
+        profiles.switch("office-design", self.home, harness="omp")
+        cfg_present = adjudicator.load_config(env=clean_env(self.home), harness="omp", home=self.home)
+        self.assertEqual(cfg_present["safe_tools"], ["Read"])
+        self.assertEqual(cfg_present["safe_commands"], ["git status"])
+        self.assertEqual(profiles.load(self.home, harness="omp")["name"], "office-design")
+
+        # Other harnesses remain unaffected by omp store
+        self.assertEqual(profiles.load(self.home, harness="claude")["name"], "browsing")
+        self.assertEqual(profiles.load(self.home, harness="codex")["name"], "browsing")
+
     def test_explicit_agent_stack_config_overrides_harness_default(self):
         self._write_harness_config("claude", {"safe_tools": ["Read"], "safe_commands": ["pwd"]})
         override_path = os.path.join(self.home, "override.json")

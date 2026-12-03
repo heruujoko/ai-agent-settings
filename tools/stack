@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-symlink packager and installer for agent-stack (agy, claude, codex)."""
+"""Zero-symlink packager and installer for agent-stack (agy, claude, codex, omp)."""
 
 import argparse
 import json
@@ -10,7 +10,14 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-HARNESSES = ("agy", "claude", "codex")
+HARNESSES = ("agy", "claude", "codex", "omp")
+HARNESS_CONFIG_DIRS = {
+    "agy": ".gemini",
+    "claude": ".claude",
+    "codex": ".codex",
+    "omp": ".omp",
+}
+DELEGATE_BIN_NAME = "agent-stack-delegate"
 MANIFEST_FILENAME = ".agent-stack-manifest.json"
 COPY_IGNORE = shutil.ignore_patterns(".DS_Store", "__pycache__", "*.pyc", ".system")
 
@@ -42,7 +49,26 @@ def copy_if_missing(src: Path, dst: Path) -> bool:
     return True
 
 
-def build_agy(out_dir: Path) -> Path:
+def build_delegate_binary(out_dir: Path) -> Path:
+    """Compile tools/delegate/ once into <out>/.bin/agent-stack-delegate."""
+    go_bin = shutil.which("go")
+    if not go_bin:
+        raise RuntimeError(
+            "Go compiler ('go') not found on PATH; install Go to build agent-stack-delegate."
+        )
+    bin_path = out_dir / ".bin" / DELEGATE_BIN_NAME
+    bin_path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [go_bin, "build", "-o", str(bin_path), "."],
+        cwd=str(REPO_ROOT / "tools" / "delegate"),
+        check=True,
+    )
+    return bin_path
+
+
+def build_agy(out_dir: Path, delegate_bin: Path | None = None) -> Path:
+    if delegate_bin is None:
+        delegate_bin = build_delegate_binary(out_dir)
     dest = out_dir / "agy"
     if dest.exists():
         shutil.rmtree(dest)
@@ -52,10 +78,13 @@ def build_agy(out_dir: Path) -> Path:
     copy_file_clean(REPO_ROOT / "harnesses" / "agy" / "hooks.json", dest / "hooks.json")
     copy_tree_clean(REPO_ROOT / "skills", dest / "skills")
     copy_tree_clean(REPO_ROOT / "hooks" / "adjudicator", dest / "hooks" / "adjudicator")
+    copy_file_clean(delegate_bin, dest / "bin" / DELEGATE_BIN_NAME)
     return dest
 
 
-def build_claude(out_dir: Path) -> Path:
+def build_claude(out_dir: Path, delegate_bin: Path | None = None) -> Path:
+    if delegate_bin is None:
+        delegate_bin = build_delegate_binary(out_dir)
     dest = out_dir / "claude"
     if dest.exists():
         shutil.rmtree(dest)
@@ -80,10 +109,13 @@ def build_claude(out_dir: Path) -> Path:
     )
     copy_tree_clean(REPO_ROOT / "hooks" / "adjudicator", dest / "hooks" / "adjudicator")
     copy_tree_clean(REPO_ROOT / "skills", dest / "skills")
+    copy_file_clean(delegate_bin, dest / "bin" / DELEGATE_BIN_NAME)
     return dest
 
 
-def build_codex(out_dir: Path) -> Path:
+def build_codex(out_dir: Path, delegate_bin: Path | None = None) -> Path:
+    if delegate_bin is None:
+        delegate_bin = build_delegate_binary(out_dir)
     dest = out_dir / "codex"
     if dest.exists():
         shutil.rmtree(dest)
@@ -93,6 +125,23 @@ def build_codex(out_dir: Path) -> Path:
     copy_tree_clean(REPO_ROOT / "skills", dest / "skills")
     copy_tree_clean(REPO_ROOT / "agents", dest / "agents")
     copy_file_clean(REPO_ROOT / "AGENTS.md", dest / "AGENTS.md")
+    copy_file_clean(delegate_bin, dest / "bin" / DELEGATE_BIN_NAME)
+    return dest
+
+
+def build_omp(out_dir: Path, delegate_bin: Path | None = None) -> Path:
+    if delegate_bin is None:
+        delegate_bin = build_delegate_binary(out_dir)
+    dest = out_dir / "omp"
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+
+    copy_file_clean(REPO_ROOT / "harnesses" / "omp" / "manifest.json", dest / "manifest.json")
+    copy_tree_clean(REPO_ROOT / "skills", dest / "skills")
+    copy_tree_clean(REPO_ROOT / "agents", dest / "agents")
+    copy_file_clean(REPO_ROOT / "AGENTS.md", dest / "AGENTS.md")
+    copy_file_clean(delegate_bin, dest / "bin" / DELEGATE_BIN_NAME)
     return dest
 
 
@@ -100,14 +149,16 @@ BUILDERS = {
     "agy": build_agy,
     "claude": build_claude,
     "codex": build_codex,
+    "omp": build_omp,
 }
 
 
 def cmd_build(args: argparse.Namespace) -> int:
     out_dir = Path(args.out).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
+    delegate_bin = build_delegate_binary(out_dir)
     for name in selected_harnesses(args.harness):
-        dest = BUILDERS[name](out_dir)
+        dest = BUILDERS[name](out_dir, delegate_bin=delegate_bin)
         print(f"built {name} -> {dest}")
     return 0
 
@@ -165,10 +216,88 @@ def uninstall_managed_entries(dst_dir: Path, key: str, is_dir: bool) -> None:
     manifest_path.unlink()
 
 
-def install_agy(out_dir: Path, home: Path) -> None:
+def delegate_bin_target(harness: str, home: Path) -> Path:
+    return home / HARNESS_CONFIG_DIRS[harness] / "agent-stack" / "bin" / DELEGATE_BIN_NAME
+
+
+def install_delegate_binary(bundle: Path, home: Path, harness: str) -> Path:
+    src = bundle / "bin" / DELEGATE_BIN_NAME
+    dst = delegate_bin_target(harness, home)
+    copy_file_clean(src, dst)
+    return dst
+
+
+def uninstall_delegate_binary(harness: str, home: Path) -> None:
+    bin_path = delegate_bin_target(harness, home)
+    if bin_path.is_file() and not bin_path.is_symlink():
+        bin_path.unlink()
+    bin_dir = bin_path.parent
+    if bin_dir.is_dir() and not bin_dir.is_symlink():
+        try:
+            bin_dir.rmdir()
+        except OSError:
+            pass
+
+
+def delegate_binary_installed(harness: str, home: Path) -> bool:
+    bin_path = delegate_bin_target(harness, home)
+    return bin_path.is_file() and not bin_path.is_symlink() and os.access(bin_path, os.X_OK)
+
+
+def install_managed_skills(
+    bundle: Path, skills_dst: Path, default_preserve: set[str], harness_label: str
+) -> None:
+    if skills_dst.is_symlink():
+        print(
+            f"WARNING: legacy symlink found at {skills_dst}; "
+            f"leaving it untouched. Replace it with a real directory before installing {harness_label} skills.",
+            file=sys.stderr,
+        )
+        return
+
+    skills_dst.mkdir(parents=True, exist_ok=True)
+    manifest_path = skills_dst / MANIFEST_FILENAME
+    previous: list[str] = []
+    if manifest_path.is_file():
+        try:
+            previous = json.loads(manifest_path.read_text(encoding="utf-8")).get("skills", [])
+        except (ValueError, OSError):
+            previous = []
+
+    preserve_dirs = set(default_preserve)
+    manifest_file = bundle / "manifest.json"
+    if manifest_file.is_file():
+        try:
+            preserve_dirs.update(
+                json.loads(manifest_file.read_text(encoding="utf-8")).get("preserve_dirs", [])
+            )
+        except (ValueError, OSError):
+            pass
+
+    installed_skills: list[str] = []
+    for skill_dir in sorted((bundle / "skills").iterdir()):
+        if not skill_dir.is_dir() or skill_dir.name in preserve_dirs or skill_dir.name.startswith("."):
+            continue
+        copy_tree_clean(skill_dir, skills_dst / skill_dir.name)
+        installed_skills.append(skill_dir.name)
+
+    for stale in set(previous) - set(installed_skills):
+        if stale in preserve_dirs:
+            continue
+        stale_dir = skills_dst / stale
+        if stale_dir.is_dir() and not stale_dir.is_symlink():
+            shutil.rmtree(stale_dir)
+
+    manifest_path.write_text(
+        json.dumps({"name": "agent-stack", "skills": installed_skills}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def install_agy(out_dir: Path, home: Path, delegate_bin: Path | None = None) -> None:
     bundle = out_dir / "agy"
-    if not bundle.is_dir():
-        bundle = build_agy(out_dir)
+    if not bundle.is_dir() or not (bundle / "bin" / DELEGATE_BIN_NAME).is_file():
+        bundle = build_agy(out_dir, delegate_bin=delegate_bin)
 
     legacy_tribunal = home / ".gemini" / "config" / "plugins" / "tribunal"
     if legacy_tribunal.exists() or legacy_tribunal.is_symlink():
@@ -184,16 +313,20 @@ def install_agy(out_dir: Path, home: Path) -> None:
 
     install_managed_files(REPO_ROOT / "agents", home / ".gemini" / "config" / "agents")
     copy_if_missing(REPO_ROOT / "AGENTS.md", home / ".gemini" / "GEMINI.md")
+    install_delegate_binary(bundle, home, "agy")
     print(f"installed agy -> {plugin_dst}")
 
 
-def install_claude(out_dir: Path, home: Path, skip_plugin_cli: bool) -> None:
+def install_claude(
+    out_dir: Path, home: Path, skip_plugin_cli: bool, delegate_bin: Path | None = None
+) -> None:
     bundle = out_dir / "claude"
-    if not bundle.is_dir():
-        bundle = build_claude(out_dir)
+    if not bundle.is_dir() or not (bundle / "bin" / DELEGATE_BIN_NAME).is_file():
+        bundle = build_claude(out_dir, delegate_bin=delegate_bin)
 
     install_managed_files(REPO_ROOT / "agents", home / ".claude" / "agents")
     copy_if_missing(REPO_ROOT / "AGENTS.md", home / ".claude" / "CLAUDE.md")
+    install_delegate_binary(bundle, home, "claude")
 
     if skip_plugin_cli:
         print("skipped claude plugin CLI step (--skip-plugin-cli)")
@@ -218,72 +351,56 @@ def install_claude(out_dir: Path, home: Path, skip_plugin_cli: bool) -> None:
     print(f"installed claude -> {home / '.claude'}")
 
 
-def install_codex(out_dir: Path, home: Path) -> None:
+def install_codex(out_dir: Path, home: Path, delegate_bin: Path | None = None) -> None:
     bundle = out_dir / "codex"
-    if not bundle.is_dir():
-        bundle = build_codex(out_dir)
+    if not bundle.is_dir() or not (bundle / "bin" / DELEGATE_BIN_NAME).is_file():
+        bundle = build_codex(out_dir, delegate_bin=delegate_bin)
 
-    skills_dst = home / ".codex" / "skills"
-    if skills_dst.is_symlink():
-        print(
-            f"WARNING: legacy symlink found at {skills_dst}; "
-            "leaving it untouched. Replace it with a real directory before installing codex skills.",
-            file=sys.stderr,
-        )
-    else:
-        skills_dst.mkdir(parents=True, exist_ok=True)
-        manifest_path = skills_dst / MANIFEST_FILENAME
-        previous: list[str] = []
-        if manifest_path.is_file():
-            try:
-                previous = json.loads(manifest_path.read_text(encoding="utf-8")).get("skills", [])
-            except (ValueError, OSError):
-                previous = []
-
-        preserve_dirs = {".system"}
-        manifest_file = bundle / "manifest.json"
-        if manifest_file.is_file():
-            try:
-                preserve_dirs.update(
-                    json.loads(manifest_file.read_text(encoding="utf-8")).get("preserve_dirs", [])
-                )
-            except (ValueError, OSError):
-                pass
-
-        installed_skills: list[str] = []
-        for skill_dir in sorted((bundle / "skills").iterdir()):
-            if not skill_dir.is_dir() or skill_dir.name in preserve_dirs or skill_dir.name.startswith("."):
-                continue
-            copy_tree_clean(skill_dir, skills_dst / skill_dir.name)
-            installed_skills.append(skill_dir.name)
-
-        for stale in set(previous) - set(installed_skills):
-            if stale in preserve_dirs:
-                continue
-            stale_dir = skills_dst / stale
-            if stale_dir.is_dir() and not stale_dir.is_symlink():
-                shutil.rmtree(stale_dir)
-
-        manifest_path.write_text(
-            json.dumps({"name": "agent-stack", "skills": installed_skills}, indent=2) + "\n",
-            encoding="utf-8",
-        )
-
+    install_managed_skills(bundle, home / ".codex" / "skills", {".system"}, "codex")
     install_managed_files(bundle / "agents", home / ".codex" / "agents")
     copy_if_missing(bundle / "AGENTS.md", home / ".codex" / "AGENTS.md")
+    install_delegate_binary(bundle, home, "codex")
     print(f"installed codex -> {home / '.codex'}")
+
+
+def install_omp(out_dir: Path, home: Path, delegate_bin: Path | None = None) -> None:
+    bundle = out_dir / "omp"
+    if not bundle.is_dir() or not (bundle / "bin" / DELEGATE_BIN_NAME).is_file():
+        bundle = build_omp(out_dir, delegate_bin=delegate_bin)
+
+    install_managed_skills(bundle, home / ".omp" / "agent" / "skills", set(), "omp")
+    install_managed_files(bundle / "agents", home / ".omp" / "agent" / "agents")
+    copy_if_missing(bundle / "AGENTS.md", home / ".omp" / "agent" / "AGENTS.md")
+    install_delegate_binary(bundle, home, "omp")
+    print(f"installed omp -> {home / '.omp' / 'agent'}")
 
 
 def cmd_install(args: argparse.Namespace) -> int:
     out_dir = Path(args.out).resolve()
     home = Path(args.home).resolve()
-    for name in selected_harnesses(args.harness):
+    harnesses = selected_harnesses(args.harness)
+
+    # Compile delegate binary at most once if any selected bundle needs building
+    delegate_bin: Path | None = None
+    needs_build = any(
+        not (out_dir / name).is_dir()
+        or not (out_dir / name / "bin" / DELEGATE_BIN_NAME).is_file()
+        for name in harnesses
+    )
+    if needs_build:
+        delegate_bin = build_delegate_binary(out_dir)
+
+    for name in harnesses:
         if name == "agy":
-            install_agy(out_dir, home)
+            install_agy(out_dir, home, delegate_bin=delegate_bin)
         elif name == "claude":
-            install_claude(out_dir, home, skip_plugin_cli=args.skip_plugin_cli)
+            install_claude(
+                out_dir, home, skip_plugin_cli=args.skip_plugin_cli, delegate_bin=delegate_bin
+            )
         elif name == "codex":
-            install_codex(out_dir, home)
+            install_codex(out_dir, home, delegate_bin=delegate_bin)
+        elif name == "omp":
+            install_omp(out_dir, home, delegate_bin=delegate_bin)
     return 0
 
 
@@ -295,9 +412,11 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
             if plugin_dst.is_dir() and not plugin_dst.is_symlink():
                 shutil.rmtree(plugin_dst)
             uninstall_managed_entries(home / ".gemini" / "config" / "agents", "files", is_dir=False)
+            uninstall_delegate_binary("agy", home)
             print("uninstalled agy")
         elif name == "claude":
             uninstall_managed_entries(home / ".claude" / "agents", "files", is_dir=False)
+            uninstall_delegate_binary("claude", home)
             if not args.skip_plugin_cli:
                 claude_bin = shutil.which("claude")
                 if claude_bin:
@@ -311,7 +430,15 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
             if not skills_dst.is_symlink():
                 uninstall_managed_entries(skills_dst, "skills", is_dir=True)
             uninstall_managed_entries(home / ".codex" / "agents", "files", is_dir=False)
+            uninstall_delegate_binary("codex", home)
             print("uninstalled codex")
+        elif name == "omp":
+            skills_dst = home / ".omp" / "agent" / "skills"
+            if not skills_dst.is_symlink():
+                uninstall_managed_entries(skills_dst, "skills", is_dir=True)
+            uninstall_managed_entries(home / ".omp" / "agent" / "agents", "files", is_dir=False)
+            uninstall_delegate_binary("omp", home)
+            print("uninstalled omp")
     return 0
 
 
@@ -320,13 +447,24 @@ def harness_installed(name: str, home: Path) -> bool:
         return (
             (home / ".gemini" / "config" / "plugins" / "agent-stack" / "plugin.json").is_file()
             and (home / ".gemini" / "config" / "agents" / MANIFEST_FILENAME).is_file()
+            and delegate_binary_installed("agy", home)
         )
     if name == "claude":
-        return (home / ".claude" / "agents" / MANIFEST_FILENAME).is_file()
+        return (
+            (home / ".claude" / "agents" / MANIFEST_FILENAME).is_file()
+            and delegate_binary_installed("claude", home)
+        )
     if name == "codex":
         return (
             (home / ".codex" / "skills" / MANIFEST_FILENAME).is_file()
             and (home / ".codex" / "agents" / MANIFEST_FILENAME).is_file()
+            and delegate_binary_installed("codex", home)
+        )
+    if name == "omp":
+        return (
+            (home / ".omp" / "agent" / "skills" / MANIFEST_FILENAME).is_file()
+            and (home / ".omp" / "agent" / "agents" / MANIFEST_FILENAME).is_file()
+            and delegate_binary_installed("omp", home)
         )
     return False
 
@@ -346,7 +484,7 @@ def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
         "--harness",
-        choices=("agy", "claude", "codex", "all"),
+        choices=(*HARNESSES, "all"),
         default="all",
         help="Target harness (default: all)",
     )
@@ -390,7 +528,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

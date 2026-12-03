@@ -75,6 +75,20 @@ class TestStackBuild(unittest.TestCase):
             self.assertTrue((codex / "agents" / "code-executor.md").is_file())
             self.assertTrue((codex / "AGENTS.md").is_file())
 
+            # omp bundle
+            omp = dist / "omp"
+            self.assertTrue((omp / "manifest.json").is_file())
+            self.assertTrue((omp / "skills" / "atomic-change" / "SKILL.md").is_file())
+            self.assertTrue((omp / "agents" / "code-executor.md").is_file())
+            self.assertTrue((omp / "AGENTS.md").is_file())
+
+            # Executable compiled agent-stack-delegate binary in all 4 bundles
+            for bundle_name in ("agy", "claude", "codex", "omp"):
+                bin_path = dist / bundle_name / "bin" / "agent-stack-delegate"
+                self.assertTrue(bin_path.is_file(), f"missing binary in {bundle_name}")
+                self.assertFalse(bin_path.is_symlink(), f"binary must not be symlink in {bundle_name}")
+                self.assertTrue(os.access(bin_path, os.X_OK), f"binary not executable in {bundle_name}")
+
 
 class TestStackInstallStatusUninstall(unittest.TestCase):
     def test_install_status_idempotency_and_uninstall(self):
@@ -93,6 +107,14 @@ class TestStackInstallStatusUninstall(unittest.TestCase):
             system_marker.parent.mkdir(parents=True)
             system_marker.write_text("do-not-touch\n", encoding="utf-8")
 
+            # Pre-seed user config.json and delegation.json in all 4 harness config dirs
+            harness_cfg_dirs = (".gemini", ".claude", ".codex", ".omp")
+            for hdir in harness_cfg_dirs:
+                cfg_dir = home / hdir / "agent-stack"
+                cfg_dir.mkdir(parents=True, exist_ok=True)
+                (cfg_dir / "config.json").write_text('{"safe_tools":[]}\n', encoding="utf-8")
+                (cfg_dir / "delegation.json").write_text('{"roles":{}}\n', encoding="utf-8")
+
             # Build and install
             res_build = run_stack("build", "--out", str(dist))
             self.assertEqual(res_build.returncode, 0, msg=res_build.stderr)
@@ -110,6 +132,9 @@ class TestStackInstallStatusUninstall(unittest.TestCase):
             # agy installed
             self.assertTrue((home / ".gemini" / "config" / "plugins" / "agent-stack" / "plugin.json").is_file())
             self.assertTrue((home / ".gemini" / "config" / "plugins" / "agent-stack" / "hooks.json").is_file())
+            self.assertTrue(
+                (home / ".gemini" / "config" / "plugins" / "agent-stack" / "bin" / "agent-stack-delegate").is_file()
+            )
             self.assertTrue((home / ".gemini" / "config" / "agents" / "code-executor.md").is_file())
             self.assertTrue((home / ".gemini" / "GEMINI.md").is_file())
 
@@ -128,6 +153,22 @@ class TestStackInstallStatusUninstall(unittest.TestCase):
             self.assertEqual(system_marker.read_text(encoding="utf-8"), "do-not-touch\n")
             self.assertTrue((home / ".codex" / "agents" / "code-executor.md").is_file())
             self.assertTrue((home / ".codex" / "AGENTS.md").is_file())
+
+            # omp installed with manifest, agents, and AGENTS.md
+            self.assertTrue((home / ".omp" / "agent" / "skills" / "atomic-change" / "SKILL.md").is_file())
+            omp_manifest_path = home / ".omp" / "agent" / "skills" / ".agent-stack-manifest.json"
+            self.assertTrue(omp_manifest_path.is_file())
+            omp_manifest = json.loads(omp_manifest_path.read_text(encoding="utf-8"))
+            self.assertIn("atomic-change", omp_manifest.get("skills", []))
+            self.assertTrue((home / ".omp" / "agent" / "agents" / "code-executor.md").is_file())
+            self.assertTrue((home / ".omp" / "agent" / "AGENTS.md").is_file())
+
+            # Executable agent-stack-delegate binary installed uniformly for all 4 harnesses
+            for hdir in harness_cfg_dirs:
+                bin_path = home / hdir / "agent-stack" / "bin" / "agent-stack-delegate"
+                self.assertTrue(bin_path.is_file(), f"missing installed binary in {hdir}")
+                self.assertFalse(bin_path.is_symlink(), f"installed binary must not be symlink in {hdir}")
+                self.assertTrue(os.access(bin_path, os.X_OK), f"installed binary not executable in {hdir}")
 
             # Idempotent second install
             res_inst2 = run_stack(
@@ -151,11 +192,27 @@ class TestStackInstallStatusUninstall(unittest.TestCase):
             self.assertFalse((home / ".codex" / "skills" / "atomic-change").exists())
             self.assertFalse((home / ".codex" / "skills" / ".agent-stack-manifest.json").exists())
             self.assertFalse((home / ".codex" / "agents" / "code-executor.md").exists())
+            self.assertFalse((home / ".omp" / "agent" / "skills" / "atomic-change").exists())
+            self.assertFalse((home / ".omp" / "agent" / "skills" / ".agent-stack-manifest.json").exists())
+            self.assertFalse((home / ".omp" / "agent" / "agents" / "code-executor.md").exists())
+
+            # Installed delegate binaries removed while user config.json and delegation.json preserved
+            for hdir in harness_cfg_dirs:
+                self.assertFalse((home / hdir / "agent-stack" / "bin" / "agent-stack-delegate").exists())
+                self.assertEqual(
+                    (home / hdir / "agent-stack" / "config.json").read_text(encoding="utf-8"),
+                    '{"safe_tools":[]}\n',
+                )
+                self.assertEqual(
+                    (home / hdir / "agent-stack" / "delegation.json").read_text(encoding="utf-8"),
+                    '{"roles":{}}\n',
+                )
 
             # Preserved user master files & .system/marker
             self.assertTrue((home / ".gemini" / "GEMINI.md").is_file())
             self.assertTrue((home / ".claude" / "CLAUDE.md").is_file())
             self.assertTrue((home / ".codex" / "AGENTS.md").is_file())
+            self.assertTrue((home / ".omp" / "agent" / "AGENTS.md").is_file())
             self.assertEqual(system_marker.read_text(encoding="utf-8"), "do-not-touch\n")
 
             # Status after uninstall should be non-zero
@@ -170,13 +227,16 @@ class TestStackInstallStatusUninstall(unittest.TestCase):
             (home / ".gemini").mkdir(parents=True)
             (home / ".claude").mkdir(parents=True)
             (home / ".codex").mkdir(parents=True)
+            (home / ".omp" / "agent").mkdir(parents=True)
 
             gemini_bytes = b"# Custom GEMINI.md\n\x00custom-bytes\n"
             claude_bytes = b"# Custom CLAUDE.md\nkeep me exact\n"
             agents_bytes = b"# Custom AGENTS.md\nuser owned\n"
+            omp_agents_bytes = b"# Custom OMP AGENTS.md\nuser owned omp\n"
             (home / ".gemini" / "GEMINI.md").write_bytes(gemini_bytes)
             (home / ".claude" / "CLAUDE.md").write_bytes(claude_bytes)
             (home / ".codex" / "AGENTS.md").write_bytes(agents_bytes)
+            (home / ".omp" / "agent" / "AGENTS.md").write_bytes(omp_agents_bytes)
 
             res = run_stack(
                 "install", "--home", str(home), "--out", str(dist), "--skip-plugin-cli"
@@ -186,6 +246,7 @@ class TestStackInstallStatusUninstall(unittest.TestCase):
             self.assertEqual((home / ".gemini" / "GEMINI.md").read_bytes(), gemini_bytes)
             self.assertEqual((home / ".claude" / "CLAUDE.md").read_bytes(), claude_bytes)
             self.assertEqual((home / ".codex" / "AGENTS.md").read_bytes(), agents_bytes)
+            self.assertEqual((home / ".omp" / "agent" / "AGENTS.md").read_bytes(), omp_agents_bytes)
 
     def test_warns_without_deleting_legacy_tribunal_and_codex_symlink(self):
         with tempfile.TemporaryDirectory() as tmp:
