@@ -9,17 +9,19 @@ code in main requires the user's explicit override for that task.
 
 ### Delegation guard & cross-device setup
 
-A global `PreToolUse` guard — `hooks/agent-launch-guard.py`, installed by `./sync` into
-`~/.claude/settings.json` — **strictly denies** any `Agent`/`Task` call that supplies
+A `PreToolUse` guard — `hooks/agent-launch-guard.py`, packaged inside the `agent-stack`
+Claude plugin via `./tools/stack` — **strictly denies** any `Agent`/`Task` call that supplies
 `isolation` or `effort`. It does not honor an in-prompt authorization claim; a task that
-genuinely needs one of those fields requires the user to relax the guard via `/hooks` or
-settings. An agent never edits, deletes, or works around the guard.
+genuinely needs one of those fields requires the user to relax the guard explicitly. An agent
+never edits, deletes, or works around the guard.
 
-This repository is the single source of truth for that setup. On a new or reinstalled device,
-clone it and run `./sync` once: it relinks `AGENTS.md`/`CLAUDE.md`, `agents/`, `skills/`, and
-`commands/`, and (re)installs the guard. `./sync --status` reports the guard; `./sync --unlink`
-removes the managed links and uninstalls it. The checkout contract (verify branch/HEAD, else
-`BLOCKED`) lives in `agents/*.md` and the skill set, so it ships to every session and device.
+This repository (`agent-stack`) is the single source of truth for that setup. On a new or
+reinstalled device, clone it and run `./tools/stack install`: it builds self-contained,
+zero-symlink plugin bundles for `agy`, `claude`, and `codex` and installs `skills/`, `hooks/`,
+`agents/`, and missing master `AGENTS.md` files. `./tools/stack status` reports install state;
+`./tools/stack uninstall` removes managed `agent-stack` files while preserving user master
+files. The checkout contract (verify branch/HEAD, else `BLOCKED`) lives in `agents/*.md` and
+the skill set, so it ships to every session and device.
 
 ### The 8-Step Delegation Model
 
@@ -135,12 +137,12 @@ process is not a reason to keep going; reducing ceremony does not move coding in
   the prompt; `isolation` and `effort` are both absent. If a gate fails, correct the
   arguments before calling the tool. This gate is now enforced mechanically (see next bullet),
   so a failed call is blocked before the agent starts rather than discovered after.
-- **A global `PreToolUse` guard (`hooks/agent-launch-guard.py`, installed by `./sync`) blocks
-  any `Agent`/`Task` call that supplies `isolation` or `effort`.** It is strict-deny: it does
-  not honor an in-prompt claim of authorization, because the repeated worktree launches it
-  prevents were constructed against that very instruction. To use `isolation` or `effort` for
-  a specific task, the user relaxes the guard explicitly via `/hooks` (or sets the field in
-  settings); an agent must not edit, delete, or work around the guard to get a call through.
+- **A `PreToolUse` guard (`hooks/agent-launch-guard.py`, packaged inside the `agent-stack`
+  Claude plugin via `./tools/stack`) blocks any `Agent`/`Task` call that supplies `isolation`
+  or `effort`.** It is strict-deny: it does not honor an in-prompt claim of authorization,
+  because the repeated worktree launches it prevents were constructed against that very
+  instruction. To use `isolation` or `effort` for a specific task, the user relaxes the guard
+  explicitly; an agent must not edit, delete, or work around the guard to get a call through.
 - **Check the schema, not memory.** If the current `Agent` schema requires `isolation`, or
   shared-checkout execution is unavailable, report the blocker and ask the user. Never
   create a worktree or take over implementation in main without explicit authorization.
