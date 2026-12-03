@@ -123,9 +123,12 @@ review, commit). An engineering skill that exists but is never triggered is dead
 configuration; when adding a new `agent-stack` engineering skill, wire it into the phase list
 below and `hooks/agent-stack-wiring-hook.py` as part of installing it.
 
-**Main owns all code review in this flow; never spawn a reviewer.** The `code-reviewer`
-skill defines the stages; main runs them itself (its default invocation mode) and acts on
-the results. Bound the main-thread review:
+**Code review ownership & configured cross-harness reviewers.** Main owns the final review
+decision, verification, and merge. When `~/.<orchestrator>/agent-stack/delegation.json`
+configures a `reviewer` target (for example, `agy/carbon`), main may delegate the review pass
+via the `delegate` skill (`agent-stack-delegate run --role reviewer`), then verify findings
+and decide next actions in main. When no `reviewer` target is configured (`status: "unconfigured"`),
+main runs the `code-reviewer` stages directly. Bound every review:
 
 > Block only on defects in the lines this change touched. Pre-existing issues, unrelated
 > tech debt, and speculative hardening → list as follow-ups, do not block. Return APPROVED
@@ -166,7 +169,8 @@ Only after Step 0 routes to **FULL FLOW**.
 │  5. EXECUTE       →  delegate to code-executor               │
 │     Implement plan task-by-task                             │
 │                        ↓                                     │
-│  6. SELF REVIEW  →  YOU (main), never delegated              │
+│  6. SELF REVIEW  →  YOU (main), or configured reviewer      │
+│     Run configured reviewer via agent-stack-delegate if set │
 │     Review the integrated diff against acceptance criteria   │
 │     Re-run tests yourself                                   │
 │                        ↓                                     │
@@ -344,9 +348,13 @@ Agent({
 
 ---
 
-### Step 6 — SELF REVIEW (You — Main, never delegated)
+### Step 6 — SELF REVIEW (Main owns decision; optional configured reviewer)
 
-**Goal:** Review the integrated diff against the design doc and acceptance criteria,
+**Goal:** Review the integrated diff against the design doc and acceptance criteria.
+If `agent-stack-delegate route --orchestrator <h> --role reviewer` returns `"ok"`, you may
+run the configured reviewer (e.g., `agy/carbon`) via the `delegate` skill and triage its
+findings in main; if `"unconfigured"`, perform the review directly in main. Main always
+re-runs verification tests and owns the final approval decision,
 following the `code-reviewer` skill (its stages: intent → scope bound → correctness +
 local conventions → security pass via the `security-audit` skill → feedback routing).
 
@@ -461,7 +469,7 @@ You (main) handle the PR workflow:
 | 2. Research | delegate | `researcher` subagent (shared checkout, model: haiku, consult wiki first) | Research findings |
 | 3. Design Doc | **main** | — | Approved system design |
 | 4. Plan | **main** | — | Implementation plan in `docs/plans/` |
-| 5. Execute | delegate | `code-executor`, `model: "sonnet"`, no `isolation`; prompt carries `atomic-change` + `observability-by-design` | Uncommitted code and test output |
-| 6. Self Review | **main** | `feature-maze` + `observability-by-design` lenses (never delegated) | Blockers or approval, tests re-run |
+| 5. Execute | delegate | `agent-stack-delegate` (`implementer` role if configured in `delegation.json`) or native `code-executor`, no `isolation`; prompt carries `atomic-change` + `observability-by-design` | Uncommitted code and test output |
+| 6. Self Review | **main** (or configured `reviewer`) | `feature-maze` + `observability-by-design` lenses (via `agent-stack-delegate --role reviewer` if configured; main owns decision) | Blockers or approval, tests re-run |
 | 7. Git Actions | **main** | `atomic-change` when structuring commits | PR created/merged |
 | 8. Follow-up & Retrospective | **main** | — | Summary to user + wiki learnings |
