@@ -1,0 +1,44 @@
+{
+  "circuit_breaker": {
+    "failure_threshold": 2,
+    "cooldown_seconds": 300,
+    "probe_timeout_seconds": 5
+  },
+  "roles": {
+    "implementer": [
+      {
+        "harness": "codex",
+        "model": "terra",
+        "sandbox": "workspace-write",
+        "description": "Primary code implementation"
+      },
+      {
+        "harness": "omp",
+        "model": "glm53-flash",
+        "description": "Fast fallback implementer"
+      },
+      {
+        "harness": "claude",
+        "model": "sonnet",
+        "permission_mode": "acceptEdits",
+        "description": "Secondary fallback implementer"
+      }
+    ],
+    "reviewer": [
+      {
+        "harness": "agy",
+        "model": "carbon",
+        "mode": "plan",
+        "description": "Code review specialist"
+      }
+    ],
+    "researcher": [
+      {
+        "harness": "agy",
+        "model": "flash",
+        "mode": "plan",
+        "description": "Fast read-only codebase research"
+      }
+    ]
+  }
+}
