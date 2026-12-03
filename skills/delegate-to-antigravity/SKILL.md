@@ -75,6 +75,18 @@ agy -p "Read <handoff-path> and execute the task. Summarize files changed, verif
 
 Use `--output-format json` when you want machine-parseable output (and record `conversation_id` in `.status.json` if returned, so retries can resume the session).
 
+### Progress monitoring (Mandatory)
+
+Never launch `agy` and go silent until it exits. The caller MUST set up an interval check for callee progress before or immediately after launch:
+
+- For a foreground run whose time bound fits the caller's tool limit, use the tool's own background/async execution with a periodic check.
+- For any run that may exceed the foreground limit (first cold builds, large tasks, `--print-timeout 0s`), run it in the background, redirect output to a file, and arm a repeating monitor (e.g. the `Monitor` tool in Claude Code) that emits one line per interval, e.g. every 60s:
+  - finished: the exit line from the output file, changed-file count (`git status --short | wc -l`), and latest commit (`git log -1 --format='%h %s'`);
+  - still running: changed-file count and latest commit.
+- Pick the interval from the task's expected duration; 60s is the default, longer for tasks expected to run many minutes. Re-arm at expiry if the run outlasts the monitor.
+- Two consecutive ticks with an unchanged changed-file count is a stall signal: report it to the user instead of waiting for the timeout.
+- When the caller itself exits before `agy` does, the handoff file, `.status.json`, and output file are the durable record; the `.status.json` still says `running` and a new session must resume from Step 3 verification, not from a fresh dispatch.
+
 ### Useful Flags (`agy --help`)
 
 | Flag | Purpose |

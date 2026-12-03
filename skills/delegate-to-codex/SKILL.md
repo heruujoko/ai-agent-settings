@@ -32,6 +32,14 @@ Run the command with the target repository as its working directory. If the call
 
 Use a read-only sandbox for research or review tasks. Do not enable broader filesystem access, network access, or approval bypasses unless the task explicitly requires them and the caller is authorized to grant them. Keep Codex's stdout/stderr and exit status available to the caller; `--json` emits structured JSONL events, not a plain-text final answer.
 
+**Progress monitoring (Mandatory).** Never launch `codex exec` and go silent until it exits. The caller MUST set up an interval check for callee progress:
+
+- For a foreground run whose expected duration fits the caller's tool limit, use the tool's own background/async execution with a periodic check.
+- For any run that may exceed the foreground limit, run it in the background, append the JSONL stream to a file, and arm a repeating monitor (e.g. the `Monitor` tool in Claude Code) that emits one line per interval, e.g. every 60s: the last JSONL event line from the stream file, the changed-file count (`git status --short | wc -l`), and the latest commit.
+- Pick the interval from the task's expected duration; 60s is the default, longer for tasks expected to run many minutes. Re-arm at expiry if the run outlasts the monitor.
+- Two consecutive ticks with an unchanged changed-file count and no new JSONL events is a stall signal: report it to the user instead of waiting for the timeout.
+- When the caller itself exits before Codex does, the handoff file, stream file, and workspace are the durable record; a new session must resume from section 3 verification, not from a fresh dispatch.
+
 ## 3. Verify in the calling harness
 
 After Codex exits:
