@@ -48,6 +48,113 @@ All skills, hooks, and the compiled `agent-stack-delegate` Go binary are built i
 
 Existing user-owned `GEMINI.md`, `CLAUDE.md`, and `AGENTS.md` files are never overwritten.
 
+## Prerequisites
+
+- **Python 3** (for `./tools/stack` and shared hooks)
+- **Go 1.23+** (only needed at build time by `./tools/stack build` to compile `agent-stack-delegate`; runtime never invokes `go`)
+- **Target harness CLIs on `PATH`** for the harnesses you install/delegate to (`agy`, `claude`, `codex`, `omp`)
+
+## Migrating from legacy `./sync` or standalone `tribunal`
+
+`./tools/stack install` uses **zero symlinks** and warns (without deleting) if it detects legacy artifacts. Before your first install on a machine that previously ran `./sync` or `claude-tribunal`:
+
+1. Remove old standalone `tribunal` plugins so hooks don't double-fire:
+   ```bash
+   rm -rf ~/.gemini/config/plugins/tribunal
+   claude plugin uninstall tribunal@claude-tribunal  # if previously installed
+   ```
+2. Remove legacy repo symlinks (for example, if `~/.codex/skills`, `~/.claude/skills`, or `~/.gemini/skills` are symlinks pointing to this repo):
+   ```bash
+   # Check which paths are symlinks first
+   ls -la ~/.codex ~/.claude ~/.gemini ~/.omp/agent
+   ```
+3. Remove old `agent-launch-guard.py` / `mindset-wiring-hook.py` entries from `~/.claude/settings.json` if you previously installed them via `./sync` (both hooks now ship inside the Claude `agent-stack` plugin).
+
+## Per-harness installation & setup
+
+### Antigravity (`agy`)
+
+```bash
+./tools/stack install --harness agy
+```
+
+- Installs the plugin bundle to `~/.gemini/config/plugins/agent-stack/`, roles to `~/.gemini/config/agents/`, and the compiled binary to `~/.gemini/agent-stack/bin/agent-stack-delegate`.
+- Copies `AGENTS.md` to `~/.gemini/GEMINI.md` only if missing.
+- Optional routing & adjudicator config (isolated to `~/.gemini/agent-stack/`):
+  ```bash
+  mkdir -p ~/.gemini/agent-stack
+  cp tools/delegate/delegation.example.json ~/.gemini/agent-stack/delegation.json
+  cp hooks/adjudicator/config.example.json ~/.gemini/agent-stack/config.json
+  ```
+- Verify:
+  ```bash
+  ./tools/stack status --harness agy
+  agy plugin validate dist/agy
+  ~/.gemini/agent-stack/bin/agent-stack-delegate status --orchestrator agy
+  ```
+
+### Claude Code (`claude`)
+
+```bash
+./tools/stack install --harness claude
+```
+
+- Builds `dist/claude/` and registers the `agent-stack` plugin via `claude plugin marketplace add` + `claude plugin install agent-stack@agent-stack`.
+- Installs roles to `~/.claude/agents/` and the compiled binary to `~/.claude/agent-stack/bin/agent-stack-delegate`.
+- Copies `AGENTS.md` to `~/.claude/CLAUDE.md` only if missing.
+- Optional routing & adjudicator config (isolated to `~/.claude/agent-stack/`):
+  ```bash
+  mkdir -p ~/.claude/agent-stack
+  cp tools/delegate/delegation.example.json ~/.claude/agent-stack/delegation.json
+  cp hooks/adjudicator/config.example.json ~/.claude/agent-stack/config.json
+  ```
+- Verify:
+  ```bash
+  ./tools/stack status --harness claude
+  claude plugin validate dist/claude
+  ~/.claude/agent-stack/bin/agent-stack-delegate status --orchestrator claude
+  ```
+
+### Codex CLI (`codex`)
+
+```bash
+./tools/stack install --harness codex
+```
+
+- Copies each skill into `~/.codex/skills/<name>/` (preserving `~/.codex/skills/.system/`), roles to `~/.codex/agents/`, and the compiled binary to `~/.codex/agent-stack/bin/agent-stack-delegate`.
+- Copies `AGENTS.md` to `~/.codex/AGENTS.md` only if missing.
+- Optional routing & adjudicator config (isolated to `~/.codex/agent-stack/`):
+  ```bash
+  mkdir -p ~/.codex/agent-stack
+  cp tools/delegate/delegation.example.json ~/.codex/agent-stack/delegation.json
+  cp hooks/adjudicator/config.example.json ~/.codex/agent-stack/config.json
+  ```
+- Verify:
+  ```bash
+  ./tools/stack status --harness codex
+  ~/.codex/agent-stack/bin/agent-stack-delegate status --orchestrator codex
+  ```
+
+### Oh My Pi (`omp`)
+
+```bash
+./tools/stack install --harness omp
+```
+
+- Copies each skill into `~/.omp/agent/skills/<name>/`, roles to `~/.omp/agent/agents/`, and the compiled binary to `~/.omp/agent-stack/bin/agent-stack-delegate`.
+- Copies `AGENTS.md` to `~/.omp/agent/AGENTS.md` only if missing.
+- Optional routing & adjudicator config (isolated to `~/.omp/agent-stack/`):
+  ```bash
+  mkdir -p ~/.omp/agent-stack
+  cp tools/delegate/delegation.example.json ~/.omp/agent-stack/delegation.json
+  cp hooks/adjudicator/config.example.json ~/.omp/agent-stack/config.json
+  ```
+- Verify:
+  ```bash
+  ./tools/stack status --harness omp
+  ~/.omp/agent-stack/bin/agent-stack-delegate status --orchestrator omp
+  ```
+
 ## Strict per-harness config isolation
 
 Both the adjudicator hook and `agent-stack-delegate` read configuration and state **only** from the invoking harness's own directory and never fall back to another harness's config even if present on disk:
