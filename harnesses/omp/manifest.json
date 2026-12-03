@@ -1,0 +1,11 @@
+{
+  "name": "agent-stack",
+  "version": "1.0.0",
+  "targets": {
+    "skills_dir": ".omp/agent/skills",
+    "agents_dir": ".omp/agent/agents",
+    "master_file": ".omp/agent/AGENTS.md",
+    "config_dir": ".omp/agent-stack"
+  },
+  "preserve_dirs": []
+}

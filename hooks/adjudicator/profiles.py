@@ -2,12 +2,13 @@
 """Evaluation profiles: built-in guidance, strict global store, small CLI.
 
 Store: ~/.claude/agent-stack/profiles.json (default / --claude),
-~/.gemini/agent-stack/profiles.json (--agy), or
-~/.codex/agent-stack/profiles.json (--codex); never cwd, never AGENT_STACK_CONFIG.
+~/.gemini/agent-stack/profiles.json (--agy),
+~/.codex/agent-stack/profiles.json (--codex), or
+~/.omp/agent-stack/profiles.json (--omp); never cwd, never AGENT_STACK_CONFIG.
 Only a missing file means "developer"; any other problem raises ValueError/OSError
 so adjudicator.py asks the human. Stdlib only; run as `python3 -I profiles.py ...`.
 
-CLI: [--claude|--agy|--codex] list | show | switch NAME | create (JSON on stdin; never activates)
+CLI: [--claude|--agy|--codex|--omp] list | show | switch NAME | create (JSON on stdin; never activates)
 """
 import json
 import os
@@ -22,7 +23,7 @@ except ImportError:  # no lock off macOS/Linux; supported platforms only
     fcntl = None
 
 DEFAULT = "developer"
-HARNESS_DIRS = {"claude": ".claude", "agy": ".gemini", "codex": ".codex"}
+HARNESS_DIRS = {"claude": ".claude", "agy": ".gemini", "codex": ".codex", "omp": ".omp"}
 MAX_FILE = 65536
 MAX_CUSTOM = 20
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
@@ -84,7 +85,7 @@ def _check_store_dirs(home=None, harness="claude"):
     """Refuse symlinks at harness dir and harness/agent-stack levels (never system ancestors)."""
     hdir = _harness_dir(harness)
     d = store_dir(home, harness=harness)
-    parent = os.path.dirname(d)  # ~/.claude, ~/.gemini, or ~/.codex
+    parent = os.path.dirname(d)  # ~/.claude, ~/.gemini, ~/.codex, or ~/.omp
     if os.path.islink(parent):
         raise ValueError(f"refusing to use symlink directory: {hdir}")
     if os.path.islink(d):
@@ -266,7 +267,7 @@ def create(spec, home=None, harness="claude"):
 
 
 def main(argv, stdin, home=None, harness="claude"):
-    if argv and argv[0] in ("--claude", "--agy", "--codex"):
+    if argv and argv[0] in ("--claude", "--agy", "--codex", "--omp"):
         harness = argv[0][2:]
         argv = argv[1:]
     cmd = argv[0] if argv else ""
@@ -287,7 +288,7 @@ def main(argv, stdin, home=None, harness="claude"):
         out = {"created": spec["name"], "active": read_store(home, harness=harness)["active"]}
     else:
         raise ValueError(
-            "usage: profiles.py [--claude|--agy|--codex] list | show | switch NAME | create < json"
+            "usage: profiles.py [--claude|--agy|--codex|--omp] list | show | switch NAME | create < json"
         )
     print(json.dumps(out, indent=2))
 

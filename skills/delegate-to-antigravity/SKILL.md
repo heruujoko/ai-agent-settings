@@ -5,7 +5,9 @@ description: Use when delegating a task or handing off context from another agen
 
 # Delegate to Antigravity (`agy`)
 
-Safely delegate a task from another agent harness (Claude Code, Codex, Pi, OMP, DSH, or scripts) to the official Antigravity CLI (`agy`) using a portable handoff file and headless print mode (`agy -p`).
+Safely delegate a task from another agent harness (Claude Code, Codex, OMP, or scripts) to the official Antigravity CLI (`agy`) using a portable handoff file and headless print mode (`agy -p`).
+
+> **Cross-harness routing:** When routing across multiple harnesses/models with circuit-breaker failover and `jev` target selection, prefer the `delegate` skill (`agent-stack-delegate run`), which invokes `agy -p` automatically from your per-orchestrator `~/.<harness>/agent-stack/delegation.json`.
 
 ## ToS Compliance Rules (Mandatory)
 

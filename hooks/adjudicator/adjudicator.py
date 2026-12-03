@@ -2,7 +2,7 @@
 """PreToolUse hook: ask a jev decide endpoint to verdict each tool call.
 
 Outputs classic control JSON, a verdict with saved-permission eligibility under
---claude or --codex, or Antigravity PreToolUse JSON (allow/deny/ask/force_ask)
+--claude, --codex, or --omp, or Antigravity PreToolUse JSON (allow/deny/ask/force_ask)
 under --agy. Known failures ask; unexpected failures exit 1 (the Claude adapter
 turns process failures into ask; Antigravity fails closed; classic invocation
 remains non-blocking).
@@ -50,11 +50,13 @@ def parse_mode(argv):
         return "agy"
     if argv == ["--codex"]:
         return "codex"
+    if argv == ["--omp"]:
+        return "omp"
     raise ValueError("invalid CLI arguments")
 
 
 def normalize_payload(payload, harness="claude"):
-    if harness in ("claude", "codex"):
+    if harness in ("claude", "codex", "omp"):
         return payload
     if harness != "agy":
         raise ValueError(f"unknown harness: {harness}")
@@ -80,7 +82,7 @@ def normalize_payload(payload, harness="claude"):
 
 
 def load_config(env=None, harness="claude", home=None):
-    if harness not in ("claude", "agy", "codex"):
+    if harness not in ("claude", "agy", "codex", "omp"):
         raise ValueError(f"unknown harness: {harness}")
     env = os.environ if env is None else env
     default_safe_tools = AGY_SAFE_TOOLS if harness == "agy" else DEFAULT_SAFE_TOOLS
@@ -216,7 +218,7 @@ def evaluate_native(payload, cfg, post, profile=None, harness="claude", home=Non
     tool = payload.get("tool_name", "")
     if tool in cfg["safe_tools"]:
         return "allow", "fast path: safe tool", False
-    if harness in ("claude", "codex") and tool == "Bash":
+    if harness in ("claude", "codex", "omp") and tool == "Bash":
         cmd = (payload.get("tool_input") or {}).get("command", "")
         if cmd in cfg["safe_commands"]:
             return "allow", "fast path: safe command", False
@@ -259,7 +261,7 @@ def emit(decision, reason="", respect_saved_permission=False, mode=None):
         json.dump({"decision": agy_decision, "reason": reason}, sys.stdout)
         sys.stdout.write("\n")
         return
-    if mode in ("claude", "codex"):
+    if mode in ("claude", "codex", "omp"):
         json.dump({"decision": decision, "reason": reason,
                    "respect_saved_permission": respect_saved_permission}, sys.stdout)
         sys.stdout.write("\n")
@@ -280,7 +282,7 @@ def main():
         print(f"agent-stack: {type(exc).__name__}", file=sys.stderr)
         sys.exit(1)
 
-    harness = "agy" if mode == "agy" else ("codex" if mode == "codex" else "claude")
+    harness = mode if mode in ("agy", "codex", "omp") else "claude"
     try:
         normalized = normalize_payload(payload, harness=harness)
         cfg = load_config(harness=harness)

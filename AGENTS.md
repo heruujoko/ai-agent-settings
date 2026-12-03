@@ -17,11 +17,12 @@ never edits, deletes, or works around the guard.
 
 This repository (`agent-stack`) is the single source of truth for that setup. On a new or
 reinstalled device, clone it and run `./tools/stack install`: it builds self-contained,
-zero-symlink plugin bundles for `agy`, `claude`, and `codex` and installs `skills/`, `hooks/`,
-`agents/`, and missing master `AGENTS.md` files. `./tools/stack status` reports install state;
-`./tools/stack uninstall` removes managed `agent-stack` files while preserving user master
-files. The checkout contract (verify branch/HEAD, else `BLOCKED`) lives in `agents/*.md` and
-the skill set, so it ships to every session and device.
+zero-symlink plugin bundles for `agy`, `claude`, `codex`, and `omp` (including the compiled
+`agent-stack-delegate` binary) and installs `skills/`, `hooks/`, `agents/`, and missing master
+`AGENTS.md` files. `./tools/stack status` reports install state; `./tools/stack uninstall`
+removes managed `agent-stack` files while preserving user master files and per-harness config.
+The checkout contract (verify branch/HEAD, else `BLOCKED`) lives in `agents/*.md` and the
+skill set, so it ships to every session and device.
 
 ### The 8-Step Delegation Model
 
@@ -31,8 +32,8 @@ the skill set, so it ships to every session and device.
 | 2. Research | delegate | `Agent({ subagent_type: "researcher", model: "haiku" })` — consult wiki first |
 | 3. Design Doc | **main** (you) | System design / architecture — present to user, get approval |
 | 4. Plan | **main** (you) | Break design into implementation steps directly |
-| 5. Execute | delegate | `code-executor` with `model: "sonnet"`, shared checkout; editing agents run sequentially on the current feature branch. Small tasks use a short dispatch, not main-thread implementation |
-| 6. Self Review | **main** (you) | Review the exact integrated diff on the current branch; never delegate code review |
+| 5. Execute | delegate | Cross-harness via `agent-stack-delegate --role implementer` if configured in `~/.<orchestrator>/agent-stack/delegation.json`, otherwise native `code-executor` on the shared checkout; editing agents run sequentially |
+| 6. Self Review | **main** (or configured `reviewer`) | Main owns the final review decision and verification; may run a configured `reviewer` target (e.g. `agy/carbon`) via `agent-stack-delegate --role reviewer`, otherwise reviews directly in main |
 | 7. Git Actions | **main** (you) | Create PR, add labels, merge if ready |
 | 8. Follow-up & Retrospective | **main** (you) | Present results, capture learnings to wiki |
 
@@ -152,16 +153,18 @@ process is not a reason to keep going; reducing ceremony does not move coding in
   routine subagent commits or create duplicate commit lineages. Dispatch editing executors
   sequentially because concurrent writers would modify the same checkout. Read-only research
   agents may run concurrently when they cannot mutate repository state.
-- **Code review stays in main during orchestration.** Main reviews the exact current
-  feature-branch commit range directly, following the `code-reviewer` skill's stages. In
-  this repository, do not delegate the review decision to a subagent. When a harness or
-  external flow invokes the `code-reviewer` skill as a subagent (its caller mode), the
-  subagent returns findings to the calling agent, which remains the review decision point;
-  the subagent never posts to GitHub, merges, or approves. Bound every review to changed
-  lines: pre-existing issues become follow-ups, cap at 3 blockers and 2 rounds, and return
-  to the user if a 3rd round is needed. Reviews are remote-first by default: when the
-  target is a PR or branch, use `gh` (view/diff/api) and never `fetch`, `checkout`, or
-  clone the branch under review — do not ask; local working-tree review happens only when
+- **Code review decision stays in main; configured review passes may be delegated.** Main
+  owns the final review decision, test verification, commits, and PR actions. When the
+  orchestrator harness configures a `reviewer` role in `~/.<orchestrator>/agent-stack/delegation.json`
+  (for example, `agy/neon` delegating review to `agy/carbon`), main may invoke the configured
+  reviewer via `agent-stack-delegate run --role reviewer` (see the `delegate` skill) and
+  triage its findings in main. The reviewer never posts to GitHub, merges, or approves. When
+  no `reviewer` target is configured (`status: "unconfigured"`), main reviews the exact
+  current feature-branch commit range directly following `code-reviewer`'s stages. Bound every
+  review to changed lines: pre-existing issues become follow-ups, cap at 3 blockers and 2
+  rounds, and return to the user if a 3rd round is needed. Reviews are remote-first by default:
+  when the target is a PR or branch, use `gh` (view/diff/api) and never `fetch`, `checkout`,
+  or clone the branch under review — do not ask; local working-tree review happens only when
   the user explicitly asks.
 - **Explicit override lifecycle:** only when the user explicitly authorizes a worktree for a
   specific task, base it on the latest HEAD of the current active branch, verify source and

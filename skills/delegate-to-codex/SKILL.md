@@ -7,6 +7,8 @@ description: Use when handing a scoped task from another agent harness or script
 
 Use the official `codex` CLI's `exec` command to hand Codex a bounded task from another harness. Keep the task, workspace identity, and acceptance criteria in a portable handoff file, then inspect the resulting diff in the calling harness.
 
+> **Cross-harness routing:** When routing across multiple harnesses/models with circuit-breaker failover and `jev` target selection, prefer the `delegate` skill (`agent-stack-delegate run`), which invokes `codex exec` automatically from your per-orchestrator `~/.<harness>/agent-stack/delegation.json`.
+
 ## 1. Prepare the handoff
 
 Before launching Codex, capture the target workspace path, current branch, and `git rev-parse HEAD`. Do not launch if the checkout is unexpected or the task lacks observable acceptance criteria. Include:
