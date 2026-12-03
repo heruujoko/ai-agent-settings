@@ -33,6 +33,7 @@ declare -a MASTER_FILES=(
   ".claude/CLAUDE.md"
   ".pi/agent/AGENTS.md"
   ".codex/AGENTS.md"
+  ".gemini/GEMINI.md"
 )
 
 for target in "${MASTER_FILES[@]}"; do
@@ -78,6 +79,10 @@ assert_link "$TEST_HOME/.omp/agent/agents" "$REPO_DIR/agents"
 assert_link "$TEST_HOME/.codex/agents" "$REPO_DIR/agents"
 assert_link "$TEST_HOME/.codex/skills" "$REPO_DIR/skills"
 assert_link "$TEST_HOME/.codex/commands" "$REPO_DIR/commands"
+assert_link "$TEST_HOME/.gemini/skills" "$REPO_DIR/skills"
+assert_link "$TEST_HOME/.gemini/config/agents" "$REPO_DIR/agents"
+assert_link "$TEST_HOME/.gemini/config/skills" "$REPO_DIR/skills"
+assert_link "$TEST_HOME/.gemini/antigravity/global_workflows" "$REPO_DIR/commands"
 
 if [ "$(find "$TEST_HOME" -name '*.bak.*' | wc -l | tr -d ' ')" != "0" ]; then
   echo "sync created an unexpected backup" >&2

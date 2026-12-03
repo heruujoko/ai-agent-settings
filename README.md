@@ -1,6 +1,6 @@
 # AI Agent Settings
 
-Single source of truth for AI agent configurations across **Claude**, **Pi**, **Oh My Pi (OMP)**, **Codex CLI**, and **DeepSeek Harness (DSH)**.
+Single source of truth for AI agent configurations across **Claude**, **Pi**, **Oh My Pi (OMP)**, **Codex CLI**, **DeepSeek Harness (DSH)**, and **Antigravity (`agy`)**.
 
 ## What's here
 
@@ -63,5 +63,10 @@ The universal and DSH mappings are additive. Existing Claude, Pi, and Codex mapp
 | `./agents/` | `~/.codex/agents` | Codex |
 | `./skills/` | `~/.codex/skills` | Codex |
 | `./commands/` | `~/.codex/commands` | Codex |
+| `./AGENTS.md` | `~/.gemini/GEMINI.md` | Antigravity |
+| `./skills/` | `~/.gemini/skills` | Antigravity |
+| `./agents/` | `~/.gemini/config/agents` | Antigravity |
+| `./skills/` | `~/.gemini/config/skills` | Antigravity |
+| `./commands/` | `~/.gemini/antigravity/global_workflows` | Antigravity |
 
 OMP agent definitions require `name` and `description` frontmatter plus a prompt body; syncing does not repair invalid definitions. After syncing, start a fresh OMP session and check `/agents` for the discovered roster.

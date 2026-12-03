@@ -61,6 +61,13 @@ LINKS=(
   "agents"                 "$HOME/.codex/agents"
   "skills"                 "$HOME/.codex/skills"
   "commands"               "$HOME/.codex/commands"
+
+  # ── Antigravity (agy) ──
+  "AGENTS.md"              "$HOME/.gemini/GEMINI.md"
+  "skills"                 "$HOME/.gemini/skills"
+  "agents"                 "$HOME/.gemini/config/agents"
+  "skills"                 "$HOME/.gemini/config/skills"
+  "commands"               "$HOME/.gemini/antigravity/global_workflows"
 )
 
 # ── External skill sources ─────────────────────────────────────────────────
@@ -83,9 +90,13 @@ sync_mindset() {
   for skill_dir in "$MINDSET_DIR"/skills/*/; do
     local name
     name="$(basename "$skill_dir")"
-    # Replace any previous real dir/symlink atomically; -T keeps the link itself,
-    # not a file inside it (a trailing slash + existing dir would nest the link).
-    ln -sfnT "${skill_dir%/}" "$REPO_DIR/skills/$name"
+    # Replace any previous real dir/symlink portably across GNU and BSD ln
+    # (macOS ln lacks -T).
+    local target_link="$REPO_DIR/skills/$name"
+    if [ -d "$target_link" ] && [ ! -L "$target_link" ]; then
+      rm -rf "$target_link"
+    fi
+    ln -sfn "${skill_dir%/}" "$target_link"
     ok "skills/$name → .mindset/skills/$name"
   done
 }
@@ -116,7 +127,7 @@ foreach_link() {
 
 is_user_master() {
   case "$1" in
-    "$HOME/.agents/AGENTS.md"|"$HOME/.dsh/AGENTS.md"|"$HOME/.claude/CLAUDE.md"|"$HOME/.pi/agent/AGENTS.md"|"$HOME/.codex/AGENTS.md")
+    "$HOME/.agents/AGENTS.md"|"$HOME/.dsh/AGENTS.md"|"$HOME/.claude/CLAUDE.md"|"$HOME/.pi/agent/AGENTS.md"|"$HOME/.codex/AGENTS.md"|"$HOME/.gemini/GEMINI.md")
       return 0
       ;;
   esac
