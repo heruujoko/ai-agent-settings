@@ -1,0 +1,397 @@
+#!/usr/bin/env python3
+"""Zero-symlink packager and installer for agent-stack (agy, claude, codex)."""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+HARNESSES = ("agy", "claude", "codex")
+MANIFEST_FILENAME = ".agent-stack-manifest.json"
+COPY_IGNORE = shutil.ignore_patterns(".DS_Store", "__pycache__", "*.pyc", ".system")
+
+
+def selected_harnesses(harness: str) -> tuple[str, ...]:
+    if harness == "all":
+        return HARNESSES
+    return (harness,)
+
+
+def copy_tree_clean(src: Path, dst: Path) -> None:
+    """Copy a directory tree with symlinks dereferenced and junk ignored."""
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst, symlinks=False, ignore=COPY_IGNORE)
+
+
+def copy_file_clean(src: Path, dst: Path) -> None:
+    """Copy a single file, ensuring parent directory exists."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+
+
+def copy_if_missing(src: Path, dst: Path) -> bool:
+    """Copy src to dst only if dst does not already exist. Returns True if copied."""
+    if dst.exists() or dst.is_symlink():
+        return False
+    copy_file_clean(src, dst)
+    return True
+
+
+def build_agy(out_dir: Path) -> Path:
+    dest = out_dir / "agy"
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+
+    copy_file_clean(REPO_ROOT / "harnesses" / "agy" / "plugin.json", dest / "plugin.json")
+    copy_file_clean(REPO_ROOT / "harnesses" / "agy" / "hooks.json", dest / "hooks.json")
+    copy_tree_clean(REPO_ROOT / "skills", dest / "skills")
+    copy_tree_clean(REPO_ROOT / "hooks" / "adjudicator", dest / "hooks" / "adjudicator")
+    return dest
+
+
+def build_claude(out_dir: Path) -> Path:
+    dest = out_dir / "claude"
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+
+    copy_tree_clean(
+        REPO_ROOT / "harnesses" / "claude" / ".claude-plugin",
+        dest / ".claude-plugin",
+    )
+    copy_file_clean(
+        REPO_ROOT / "harnesses" / "claude" / "tsconfig.json",
+        dest / "tsconfig.json",
+    )
+    copy_tree_clean(REPO_ROOT / "harnesses" / "claude" / "hooks", dest / "hooks")
+    copy_file_clean(
+        REPO_ROOT / "hooks" / "agent-launch-guard.py",
+        dest / "hooks" / "agent-launch-guard.py",
+    )
+    copy_file_clean(
+        REPO_ROOT / "hooks" / "agent-stack-wiring-hook.py",
+        dest / "hooks" / "agent-stack-wiring-hook.py",
+    )
+    copy_tree_clean(REPO_ROOT / "hooks" / "adjudicator", dest / "hooks" / "adjudicator")
+    copy_tree_clean(REPO_ROOT / "skills", dest / "skills")
+    return dest
+
+
+def build_codex(out_dir: Path) -> Path:
+    dest = out_dir / "codex"
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+
+    copy_file_clean(REPO_ROOT / "harnesses" / "codex" / "manifest.json", dest / "manifest.json")
+    copy_tree_clean(REPO_ROOT / "skills", dest / "skills")
+    copy_tree_clean(REPO_ROOT / "agents", dest / "agents")
+    copy_file_clean(REPO_ROOT / "AGENTS.md", dest / "AGENTS.md")
+    return dest
+
+
+BUILDERS = {
+    "agy": build_agy,
+    "claude": build_claude,
+    "codex": build_codex,
+}
+
+
+def cmd_build(args: argparse.Namespace) -> int:
+    out_dir = Path(args.out).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for name in selected_harnesses(args.harness):
+        dest = BUILDERS[name](out_dir)
+        print(f"built {name} -> {dest}")
+    return 0
+
+
+def install_managed_files(src_dir: Path, dst_dir: Path, key: str = "files") -> list[str]:
+    """Copy top-level files from src_dir into dst_dir and record them in a manifest."""
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = dst_dir / MANIFEST_FILENAME
+
+    previous: list[str] = []
+    if manifest_path.is_file():
+        try:
+            previous = json.loads(manifest_path.read_text(encoding="utf-8")).get(key, [])
+        except (ValueError, OSError):
+            previous = []
+
+    managed: list[str] = []
+    for entry in sorted(src_dir.iterdir()):
+        if entry.name.startswith(".") or not entry.is_file():
+            continue
+        copy_file_clean(entry, dst_dir / entry.name)
+        managed.append(entry.name)
+
+    for stale in set(previous) - set(managed):
+        stale_path = dst_dir / stale
+        if stale_path.is_file() and not stale_path.is_symlink():
+            stale_path.unlink()
+
+    manifest_path.write_text(
+        json.dumps({"name": "agent-stack", key: managed}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return managed
+
+
+def uninstall_managed_entries(dst_dir: Path, key: str, is_dir: bool) -> None:
+    """Remove only entries listed in dst_dir/.agent-stack-manifest.json."""
+    manifest_path = dst_dir / MANIFEST_FILENAME
+    if not manifest_path.is_file():
+        return
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        entries = data.get(key, [])
+    except (ValueError, OSError):
+        entries = []
+
+    for name in entries:
+        target = dst_dir / name
+        if target.is_symlink() or not target.exists():
+            continue
+        if is_dir and target.is_dir():
+            shutil.rmtree(target)
+        elif not is_dir and target.is_file():
+            target.unlink()
+    manifest_path.unlink()
+
+
+def install_agy(out_dir: Path, home: Path) -> None:
+    bundle = out_dir / "agy"
+    if not bundle.is_dir():
+        bundle = build_agy(out_dir)
+
+    legacy_tribunal = home / ".gemini" / "config" / "plugins" / "tribunal"
+    if legacy_tribunal.exists() or legacy_tribunal.is_symlink():
+        print(
+            f"WARNING: legacy Antigravity plugin found at {legacy_tribunal}; "
+            "leaving it untouched. Remove it manually once migrated to agent-stack.",
+            file=sys.stderr,
+        )
+
+    plugin_dst = home / ".gemini" / "config" / "plugins" / "agent-stack"
+    plugin_dst.parent.mkdir(parents=True, exist_ok=True)
+    copy_tree_clean(bundle, plugin_dst)
+
+    install_managed_files(REPO_ROOT / "agents", home / ".gemini" / "config" / "agents")
+    copy_if_missing(REPO_ROOT / "AGENTS.md", home / ".gemini" / "GEMINI.md")
+    print(f"installed agy -> {plugin_dst}")
+
+
+def install_claude(out_dir: Path, home: Path, skip_plugin_cli: bool) -> None:
+    bundle = out_dir / "claude"
+    if not bundle.is_dir():
+        bundle = build_claude(out_dir)
+
+    install_managed_files(REPO_ROOT / "agents", home / ".claude" / "agents")
+    copy_if_missing(REPO_ROOT / "AGENTS.md", home / ".claude" / "CLAUDE.md")
+
+    if skip_plugin_cli:
+        print("skipped claude plugin CLI step (--skip-plugin-cli)")
+    else:
+        claude_bin = shutil.which("claude")
+        if not claude_bin:
+            print(
+                "WARNING: 'claude' CLI not found on PATH; skipped "
+                f"`claude plugin marketplace add {bundle}` and "
+                "`claude plugin install agent-stack@agent-stack`.",
+                file=sys.stderr,
+            )
+        else:
+            subprocess.run(
+                [claude_bin, "plugin", "marketplace", "add", str(bundle)],
+                check=True,
+            )
+            subprocess.run(
+                [claude_bin, "plugin", "install", "agent-stack@agent-stack"],
+                check=True,
+            )
+    print(f"installed claude -> {home / '.claude'}")
+
+
+def install_codex(out_dir: Path, home: Path) -> None:
+    bundle = out_dir / "codex"
+    if not bundle.is_dir():
+        bundle = build_codex(out_dir)
+
+    skills_dst = home / ".codex" / "skills"
+    if skills_dst.is_symlink():
+        print(
+            f"WARNING: legacy symlink found at {skills_dst}; "
+            "leaving it untouched. Replace it with a real directory before installing codex skills.",
+            file=sys.stderr,
+        )
+    else:
+        skills_dst.mkdir(parents=True, exist_ok=True)
+        manifest_path = skills_dst / MANIFEST_FILENAME
+        previous: list[str] = []
+        if manifest_path.is_file():
+            try:
+                previous = json.loads(manifest_path.read_text(encoding="utf-8")).get("skills", [])
+            except (ValueError, OSError):
+                previous = []
+
+        preserve_dirs = {".system"}
+        manifest_file = bundle / "manifest.json"
+        if manifest_file.is_file():
+            try:
+                preserve_dirs.update(
+                    json.loads(manifest_file.read_text(encoding="utf-8")).get("preserve_dirs", [])
+                )
+            except (ValueError, OSError):
+                pass
+
+        installed_skills: list[str] = []
+        for skill_dir in sorted((bundle / "skills").iterdir()):
+            if not skill_dir.is_dir() or skill_dir.name in preserve_dirs or skill_dir.name.startswith("."):
+                continue
+            copy_tree_clean(skill_dir, skills_dst / skill_dir.name)
+            installed_skills.append(skill_dir.name)
+
+        for stale in set(previous) - set(installed_skills):
+            if stale in preserve_dirs:
+                continue
+            stale_dir = skills_dst / stale
+            if stale_dir.is_dir() and not stale_dir.is_symlink():
+                shutil.rmtree(stale_dir)
+
+        manifest_path.write_text(
+            json.dumps({"name": "agent-stack", "skills": installed_skills}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    install_managed_files(bundle / "agents", home / ".codex" / "agents")
+    copy_if_missing(bundle / "AGENTS.md", home / ".codex" / "AGENTS.md")
+    print(f"installed codex -> {home / '.codex'}")
+
+
+def cmd_install(args: argparse.Namespace) -> int:
+    out_dir = Path(args.out).resolve()
+    home = Path(args.home).resolve()
+    for name in selected_harnesses(args.harness):
+        if name == "agy":
+            install_agy(out_dir, home)
+        elif name == "claude":
+            install_claude(out_dir, home, skip_plugin_cli=args.skip_plugin_cli)
+        elif name == "codex":
+            install_codex(out_dir, home)
+    return 0
+
+
+def cmd_uninstall(args: argparse.Namespace) -> int:
+    home = Path(args.home).resolve()
+    for name in selected_harnesses(args.harness):
+        if name == "agy":
+            plugin_dst = home / ".gemini" / "config" / "plugins" / "agent-stack"
+            if plugin_dst.is_dir() and not plugin_dst.is_symlink():
+                shutil.rmtree(plugin_dst)
+            uninstall_managed_entries(home / ".gemini" / "config" / "agents", "files", is_dir=False)
+            print("uninstalled agy")
+        elif name == "claude":
+            uninstall_managed_entries(home / ".claude" / "agents", "files", is_dir=False)
+            if not args.skip_plugin_cli:
+                claude_bin = shutil.which("claude")
+                if claude_bin:
+                    subprocess.run(
+                        [claude_bin, "plugin", "uninstall", "agent-stack@agent-stack"],
+                        check=False,
+                    )
+            print("uninstalled claude")
+        elif name == "codex":
+            skills_dst = home / ".codex" / "skills"
+            if not skills_dst.is_symlink():
+                uninstall_managed_entries(skills_dst, "skills", is_dir=True)
+            uninstall_managed_entries(home / ".codex" / "agents", "files", is_dir=False)
+            print("uninstalled codex")
+    return 0
+
+
+def harness_installed(name: str, home: Path) -> bool:
+    if name == "agy":
+        return (
+            (home / ".gemini" / "config" / "plugins" / "agent-stack" / "plugin.json").is_file()
+            and (home / ".gemini" / "config" / "agents" / MANIFEST_FILENAME).is_file()
+        )
+    if name == "claude":
+        return (home / ".claude" / "agents" / MANIFEST_FILENAME).is_file()
+    if name == "codex":
+        return (
+            (home / ".codex" / "skills" / MANIFEST_FILENAME).is_file()
+            and (home / ".codex" / "agents" / MANIFEST_FILENAME).is_file()
+        )
+    return False
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    home = Path(args.home).resolve()
+    all_ok = True
+    for name in selected_harnesses(args.harness):
+        ok = harness_installed(name, home)
+        print(f"{name}: {'installed' if ok else 'missing'}")
+        if not ok:
+            all_ok = False
+    return 0 if all_ok else 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--harness",
+        choices=("agy", "claude", "codex", "all"),
+        default="all",
+        help="Target harness (default: all)",
+    )
+    common.add_argument(
+        "--out",
+        default=str(REPO_ROOT / "dist"),
+        help="Output dist directory (default: <repo>/dist)",
+    )
+    common.add_argument(
+        "--home",
+        default=os.path.expanduser("~"),
+        help="Target home directory (default: $HOME)",
+    )
+    common.add_argument(
+        "--skip-plugin-cli",
+        action="store_true",
+        help="Skip invoking external `claude plugin` CLI commands",
+    )
+
+    parser = argparse.ArgumentParser(
+        prog="stack",
+        description="Zero-symlink packager and installer for agent-stack.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_build = sub.add_parser("build", parents=[common], help="Build harness bundles")
+    p_build.set_defaults(func=cmd_build)
+
+    p_install = sub.add_parser("install", parents=[common], help="Install harness bundles")
+    p_install.set_defaults(func=cmd_install)
+
+    p_uninstall = sub.add_parser("uninstall", parents=[common], help="Uninstall managed artifacts")
+    p_uninstall.set_defaults(func=cmd_uninstall)
+
+    p_status = sub.add_parser("status", parents=[common], help="Check installation status")
+    p_status.set_defaults(func=cmd_status)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
