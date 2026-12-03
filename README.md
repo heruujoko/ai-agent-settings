@@ -2,6 +2,17 @@
 
 Unified plugin stack of shared **skills**, **hooks**, **agent roles**, **cross-harness delegation routing**, and **tooling** packaged cleanly for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **Codex CLI (`codex`)**, and **Oh My Pi (`omp`)**.
 
+## Quick Start (One-Line Installer)
+
+```bash
+# Interactive installer (auto-detects installed harnesses, guides setup)
+curl -fsSL https://raw.githubusercontent.com/heruujoko/ai-agent-settings/main/install.sh | bash
+
+# Non-interactive examples
+curl -fsSL https://raw.githubusercontent.com/heruujoko/ai-agent-settings/main/install.sh | bash -s -- --harness omp --yes --with-config
+curl -fsSL https://raw.githubusercontent.com/heruujoko/ai-agent-settings/main/install.sh | bash -s -- --harness agy,codex --yes
+```
+
 ## Repository layout
 
 ```text
