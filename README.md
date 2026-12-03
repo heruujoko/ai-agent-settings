@@ -1,72 +1,77 @@
-# AI Agent Settings
+# agent-stack
 
-Single source of truth for AI agent configurations across **Claude**, **Pi**, **Oh My Pi (OMP)**, **Codex CLI**, **DeepSeek Harness (DSH)**, and **Antigravity (`agy`)**.
+Unified plugin stack of shared **skills**, **hooks**, **agent roles**, and **tooling** packaged cleanly for **Antigravity (`agy`)**, **Claude Code (`claude`)**, and **Codex CLI (`codex`)**.
 
-## What's here
-
-| Path | Purpose |
-|------|---------|
-| `AGENTS.md` | Orchestrator delegation model + LLM wiki (Karpathy pattern) — shared policy for Universal, DSH, Pi, and Codex |
-| `CLAUDE.md` | Symlink to `AGENTS.md` — used by Claude |
-| `agents/` | Portable agent role definitions shared by supported tools |
-| `skills/` | Skill definitions shared by supported tools and natively discovered by DSH — includes the vendored Cloudflare `security-audit` skill (MIT, commit `c1c8a8c`), triggered by the `code-reviewer` skill's security pass |
-| `commands/` | Command definitions shared by Claude, Pi, and Codex |
-| `hooks/` | Global `PreToolUse` Agent launch guard (strict-deny `isolation`/`effort`) |
-| `sync` | Symlink management script — also installs the guard into `~/.claude/settings.json` |
-
-## Universal layout
-
-The sync script additively installs this harness-neutral layout:
+## Repository layout
 
 ```text
-~/.agents/
-├── AGENTS.md -> <repo>/AGENTS.md
-├── agents -> <repo>/agents
-└── skills -> <repo>/skills
+.
+├── skills/                   # Shared skills packaged into every harness
+├── hooks/                    # Shared hook engines
+│   ├── adjudicator/          # SLM decision engine & profile store (--claude | --agy | --codex)
+│   ├── agent-launch-guard.py # PreToolUse guard blocking isolation/effort overrides
+│   └── agent-stack-wiring-hook.py # Harness-agnostic phase reminders
+├── agents/                   # Shared subagent role definitions
+├── harnesses/                # Harness-specific manifests, adapters, and packaging metadata
+│   ├── agy/                  # plugin.json + hooks.json
+│   ├── claude/               # .claude-plugin/ + hooks/{hooks.json,register.ts}
+│   └── codex/                # manifest.json
+├── tools/
+│   ├── stack                 # Zero-symlink build/install/status/uninstall CLI
+│   └── tests/                # Unified test suite (stack, guard, wiring hook, adjudicator)
+├── AGENTS.md                 # Shared orchestrator delegation policy & LLM wiki schema
+└── README.md
 ```
 
-DSH natively discovers skills under `~/.agents/skills`. Its global instruction loader expects `~/.dsh/AGENTS.md`, so the script also links that path directly to this repository's `AGENTS.md`.
+## Packaging & installation (zero symlinks)
 
-`~/.agents/agents` is the portable home for role definitions. Claude and other compatible harnesses can discover those definitions through their existing links. DSH does not currently discover these Markdown files as named subagent types; DSH orchestration skills must explicitly read a role and include it in a `subagent` or `subagent_fork` prompt.
-
-## Setup
-
-Run the sync script to create or update all symlinks:
+All skills and hooks are built into self-contained plugin bundles under `dist/{agy,claude,codex}/` and installed without symlinks:
 
 ```bash
-./sync          # Create/update symlinks (backs up existing files)
-./sync --status # Check current state
-./sync --unlink # Remove symlinks, restore latest backups
+./tools/stack build                         # Build dist/{agy,claude,codex}
+./tools/stack install                       # Build + install all harnesses
+./tools/stack install --harness agy         # Install a single harness (agy | claude | codex)
+./tools/stack status                        # Check install status
+./tools/stack uninstall                     # Remove managed agent-stack artifacts
 ```
 
-The universal and DSH mappings are additive. Existing Claude, Pi, and Codex mappings remain unchanged and continue pointing directly to this repository.
+### Per-harness install targets
 
-`./sync` also installs the global **Agent launch guard** (`hooks/agent-launch-guard.py`) into `~/.claude/settings.json` — a `PreToolUse` hook that strictly denies `Agent`/`Task` calls carrying `isolation` or `effort`. It merges non-destructively (preserves existing settings, is idempotent, and refuses to clobber malformed JSON) and is removed by `./sync --unlink`. Run `./sync --status` to confirm it is installed. This is what keeps subagents on the shared checkout across every machine that installs this repo.
+| Harness | Plugin / Skills | Agents | Master instructions (preserved if existing) |
+|---|---|---|---|
+| **Antigravity (`agy`)** | `~/.gemini/config/plugins/agent-stack/` | `~/.gemini/config/agents/` | `~/.gemini/GEMINI.md` |
+| **Claude Code (`claude`)** | Registered via `claude plugin` from `dist/claude/` | `~/.claude/agents/` | `~/.claude/CLAUDE.md` |
+| **Codex CLI (`codex`)** | Copied per-skill into `~/.codex/skills/` (preserves `.system/`) | `~/.codex/agents/` | `~/.codex/AGENTS.md` |
 
-| Repo source | Target | Consumer |
+Existing user-owned `GEMINI.md`, `CLAUDE.md`, and `AGENTS.md` files are never overwritten.
+
+## Strict per-harness config isolation
+
+When the adjudicator hook runs, it reads configuration and evaluation profiles **only** from the invoking harness's own directory and never falls back to another harness's config even if present on disk:
+
+| Harness | Mode flag | Config & profile directory |
 |---|---|---|
-| `./AGENTS.md` | `~/.agents/AGENTS.md` | Universal |
-| `./agents/` | `~/.agents/agents` | Universal agent roles |
-| `./skills/` | `~/.agents/skills` | Universal skills / DSH native discovery |
-| `./AGENTS.md` | `~/.dsh/AGENTS.md` | DSH global instructions |
-| `./CLAUDE.md` | `~/.claude/CLAUDE.md` | Claude |
-| `./agents/` | `~/.claude/agents` | Claude |
-| `./skills/` | `~/.claude/skills` | Claude |
-| `./commands/` | `~/.claude/commands` | Claude |
-| `./hooks/agent-launch-guard.py` | `~/.claude/hooks/agent-launch-guard.py` | Claude Agent launch guard (hook registered in `~/.claude/settings.json`) |
-| `./AGENTS.md` | `~/.pi/agent/AGENTS.md` | Legacy Pi |
-| `./agents/` | `~/.pi/agent/agents` | Legacy Pi |
-| `./skills/` | `~/.pi/agent/skills` | Legacy Pi |
-| `./commands/` | `~/.pi/agent/commands` | Legacy Pi |
-| `./agents/` | `~/.omp/agent/agents` | OMP native agent discovery |
-| `./AGENTS.md` | `~/.codex/AGENTS.md` | Codex |
-| `./agents/` | `~/.codex/agents` | Codex |
-| `./skills/` | `~/.codex/skills` | Codex |
-| `./commands/` | `~/.codex/commands` | Codex |
-| `./AGENTS.md` | `~/.gemini/GEMINI.md` | Antigravity |
-| `./skills/` | `~/.gemini/skills` | Antigravity |
-| `./agents/` | `~/.gemini/config/agents` | Antigravity |
-| `./skills/` | `~/.gemini/config/skills` | Antigravity |
-| `./commands/` | `~/.gemini/antigravity/global_workflows` | Antigravity |
+| Claude Code | `--claude` | `~/.claude/agent-stack/{config.json,profiles.json}` |
+| Antigravity | `--agy` | `~/.gemini/agent-stack/{config.json,profiles.json}` |
+| Codex CLI | `--codex` | `~/.codex/agent-stack/{config.json,profiles.json}` |
 
-OMP agent definitions require `name` and `description` frontmatter plus a prompt body; syncing does not repair invalid definitions. After syncing, start a fresh OMP session and check `/agents` for the discovered roster.
+### Environment variables
+
+All adjudicator environment variables use the `AGENT_STACK_*` prefix:
+
+- `AGENT_STACK_PROVIDER` (`hosted` | `cloudflare`)
+- `AGENT_STACK_CONFIG` (explicit config file override for the current invocation)
+- `AGENT_STACK_ENDPOINT` / `AGENT_STACK_API_URL` / `AGENT_STACK_JEV_URL`
+- `AGENT_STACK_API_KEY`
+- `AGENT_STACK_MODEL`, `AGENT_STACK_TIMEOUT`, `AGENT_STACK_MIN_CONFIDENCE`
+- `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (when `AGENT_STACK_PROVIDER=cloudflare`)
+
+## Verification
+
+```bash
+./tools/stack build
+agy plugin validate dist/agy
+claude plugin validate dist/claude
+python3 -m unittest discover -s tools/tests -p 'test_*.py' -v
+python3 -I tools/tests/test_agent_guard.py
+```

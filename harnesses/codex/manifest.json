@@ -1,0 +1,11 @@
+{
+  "name": "agent-stack",
+  "version": "1.0.0",
+  "targets": {
+    "skills_dir": ".codex/skills",
+    "agents_dir": ".codex/agents",
+    "master_file": ".codex/AGENTS.md",
+    "config_dir": ".codex/agent-stack"
+  },
+  "preserve_dirs": [".system"]
+}

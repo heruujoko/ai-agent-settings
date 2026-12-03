@@ -1,6 +1,6 @@
 ---
 name: l3
-description: Autonomous mode. Drives a problem to a PR-ready state, then maintains the PR until CI is green (max 3 attempts per stuck problem). Decides by risk-rated defaults, routes high-risk calls through tribunal (jev), logs every auto-decision in the PR description, and stops only for critical human decisions. Use when the user says "/l3", "go autonomous", "drive this to a PR", "take this to green".
+description: Autonomous mode. Drives a problem to a PR-ready state, then maintains the PR until CI is green (max 3 attempts per stuck problem). Decides by risk-rated defaults, routes high-risk calls through the agent-stack adjudicator (jev), logs every auto-decision in the PR description, and stops only for critical human decisions. Use when the user says "/l3", "go autonomous", "drive this to a PR", "take this to green".
 ---
 
 # L3 — Autonomous PR Driver
@@ -34,20 +34,20 @@ Every time you would otherwise ask the user, instead:
    | Overall | Action |
    |---|---|
    | low / med | Pick the smallest, most reversible option. Log it. Continue. |
-   | high | **Tribunal check** (below). |
+   | high | **Adjudicator check** (below). |
    | critical | Stop and ask (use `presenting-options`). |
 
-**Tribunal (jev) check.** The `tribunal` plugin adjudicates tool calls via a PreToolUse hook
+**Adjudicator (jev) check.** The `agent-stack` plugin adjudicates tool calls via a PreToolUse hook
 (`allowed` / `rejected` / `human_ask`). For a high-risk decision, frame it as the concrete
 tool call it would require and attempt it (or the safest sub-step of it):
 - `allowed` → proceed, log verdict.
 - `rejected` → take the next-safest option, log it. Never retry the same call.
 - `human_ask` → treat as critical: stop and ask.
-- Tribunal not installed/unreachable → treat as `human_ask`. Never fail open.
+- Adjudicator not installed/unreachable → treat as `human_ask`. Never fail open.
 
 **Critical (always stop):** irreversible or outward-facing beyond the PR (merge, deploy, publish,
 send, force-push, data deletion), secrets/credentials, auth/permission/billing changes, a decision
-that contradicts the user's stated requirement, or a high-risk call tribunal sends to a human.
+that contradicts the user's stated requirement, or a high-risk call the adjudicator sends to a human.
 
 ## Decision Log (in the PR description)
 
@@ -56,7 +56,7 @@ Maintain one section, replaced in place on every update, delimited by markers:
 ```markdown
 <!-- l3:decisions:start -->
 ## Autonomous Decisions (l3)
-| # | Decision | Alternatives | Risk (scope/complexity/correctness-UX/security → overall) | Tribunal | Why |
+| # | Decision | Alternatives | Risk (scope/complexity/correctness-UX/security → overall) | Adjudicator | Why |
 |---|---|---|---|---|---|
 | 1 | Used stdlib `urllib` | add `requests` | low/low/low/low → low | – | no new dep |
 <!-- l3:decisions:end -->
@@ -73,7 +73,7 @@ Loop on `gh pr checks --watch` (or poll `gh pr checks` ~60–120s apart; don't s
 - **Green** → done. Report. Do not merge.
 - **Red** → read the failing job log (`gh run view --log-failed`), fix root cause (`systematic-debugging` if cause unclear), run the relevant check locally, commit, push, update decision log if you made a choice.
 - **Attempt budget:** each fix-push cycle for the *same problem* (same failing job + same error signature) is one attempt. **3 attempts on the same problem → stop** and report: what failed, what you tried each time, your best hypothesis, options for the user. A *different* failure resets the counter (but log it).
-- Never "fix" CI by disabling/skipping tests, loosening assertions, or editing the pipeline to pass, unless that is the real root cause — and then it's a high-risk decision (tribunal).
+- Never "fix" CI by disabling/skipping tests, loosening assertions, or editing the pipeline to pass, unless that is the real root cause — and then it's a high-risk decision (adjudicator).
 - Flaky failure: one re-run allowed (counts as an attempt); log it.
 
 ## Never simplify away

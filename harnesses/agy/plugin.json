@@ -1,0 +1,8 @@
+{
+  "name": "agent-stack",
+  "description": "Unified agent skills, hooks, and tool adjudicator for Antigravity",
+  "version": "1.0.0",
+  "author": {
+    "name": "Heru Utomo"
+  }
+}

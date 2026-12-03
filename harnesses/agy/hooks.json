@@ -1,0 +1,16 @@
+{
+  "agent-stack": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I ./hooks/adjudicator/adjudicator.py --agy",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
