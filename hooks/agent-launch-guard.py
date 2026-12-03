@@ -1,64 +1,7 @@
 #!/usr/bin/env python3
-"""Block Agent launch overrides; manage only this hook in user settings."""
+"""Block Agent/Task launch overrides (isolation, effort) via PreToolUse hook."""
 import json
-import os
-from pathlib import Path
-import stat
 import sys
-import tempfile
-
-COMMAND = 'python3 -I "$HOME/.claude/hooks/agent-launch-guard.py"'
-ENTRY = {
-    "matcher": "^(Agent|Task)$",
-    "hooks": [{"type": "command", "command": COMMAND, "timeout": 5, "onFailure": "block"}],
-}
-
-
-def manage(action, filename):
-    path = Path(filename).expanduser().resolve()
-    exists = path.exists()
-    settings = json.loads(path.read_text()) if exists else {}
-    if not isinstance(settings, dict):
-        raise ValueError("Settings must be a JSON object")
-    hooks = settings.get("hooks", {})
-    if not isinstance(hooks, dict):
-        raise ValueError("hooks must be an object")
-    entries = hooks.get("PreToolUse", [])
-    if not isinstance(entries, list) or any(not isinstance(e, dict) for e in entries):
-        raise ValueError("PreToolUse must be a list of hook entries")
-    # Exact equality identifies our owned entry; unrelated Agent hooks stay untouched.
-    present = ENTRY in entries
-    if action == "--status":
-        enabled = present and not settings.get("disableAllHooks", False)
-        print("Agent launch guard: " + ("installed" if enabled else "missing or disabled"))
-        return 0 if enabled else 1
-    if action == "--install" and settings.get("disableAllHooks", False):
-        raise ValueError("Hooks are disabled; enable hooks explicitly before installing")
-    if (action == "--install" and present) or (action == "--uninstall" and not present):
-        return 0
-    if action == "--install":
-        settings.setdefault("hooks", {})["PreToolUse"] = entries + [ENTRY]
-    else:
-        hooks["PreToolUse"] = [e for e in entries if e != ENTRY]
-        if not hooks["PreToolUse"]:
-            del hooks["PreToolUse"]
-        if not hooks:
-            del settings["hooks"]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    mode = stat.S_IMODE(path.stat().st_mode) if exists else 0o600
-    fd, temporary = tempfile.mkstemp(prefix=".agent-guard-settings-", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w") as output:
-            os.fchmod(output.fileno(), mode)
-            json.dump(settings, output, indent=2)
-            output.write("\n")
-            output.flush()
-            os.fsync(output.fileno())
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
-    return 0
 
 
 def guard():
@@ -85,12 +28,9 @@ def guard():
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 1:
-            code = guard()
-        elif len(sys.argv) == 3 and sys.argv[1] in ("--install", "--uninstall", "--status"):
-            code = manage(sys.argv[1], sys.argv[2])
-        else:
-            raise ValueError("Usage: agent-launch-guard.py [--install|--uninstall|--status SETTINGS]")
+        if len(sys.argv) != 1:
+            raise ValueError("Usage: agent-launch-guard.py")
+        code = guard()
     except (ValueError, OSError) as error:
         print(f"Agent launch guard error: {error}", file=sys.stderr)
         code = 2
