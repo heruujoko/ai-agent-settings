@@ -1,6 +1,9 @@
 .DS_Store
 .agents/
+.artifacts/
+.tmp/
 docs/
-.mindset/
-skills/mindset-*
-skills/mindagent-*
+dist/
+__pycache__/
+*.pyc
+skills/.system/
