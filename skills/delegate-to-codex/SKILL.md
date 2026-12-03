@@ -21,7 +21,7 @@ Write the handoff outside the repository, for example `${TMPDIR:-/tmp}/codex-han
 
 ## 2. Run Codex
 
-Use `codex exec` from the target repository with JSONL output and a workspace write sandbox when the task is authorized to change files:
+Use `codex exec` from the target repository. The prompt is a positional argument; do not use `codex -p`, which is not the documented Codex CLI syntax. The default sandbox is read-only. Add `--sandbox workspace-write` only when the task is authorized to change files:
 
 ```bash
 codex exec --json --sandbox workspace-write \
@@ -30,7 +30,7 @@ codex exec --json --sandbox workspace-write \
 
 Run the command with the target repository as its working directory. If the caller cannot set the working directory, use the CLI's `-C <path>` option after confirming it is supported by the installed version. Check `codex exec --help` for current options; do not assume flags from another Codex CLI version.
 
-Use a read-only sandbox for research or review tasks. Do not enable broader filesystem access, network access, or approval bypasses unless the task explicitly requires them and the caller is authorized to grant them. Keep Codex's stdout/stderr and exit status available to the caller; `--json` emits structured JSONL events, not a plain-text final answer.
+Use the default read-only sandbox for research or review tasks. Do not enable broader filesystem access, network access, or approval bypasses unless the task explicitly requires them and the caller is authorized to grant them. Keep Codex's stdout/stderr and exit status available to the caller; `--json` emits structured JSONL events, not a plain-text final answer.
 
 **Progress monitoring (Mandatory).** Never launch `codex exec` and go silent until it exits. The caller MUST set up an interval check for callee progress:
 
