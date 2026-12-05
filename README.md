@@ -54,10 +54,18 @@ All skills, hooks, and the compiled `agent-stack-delegate` Go binary are built i
 |---|---|---|---|---|
 | **Antigravity (`agy`)** | `~/.gemini/config/plugins/agent-stack/` | `~/.gemini/config/agents/` | `~/.gemini/agent-stack/bin/agent-stack-delegate` | `~/.gemini/GEMINI.md` |
 | **Claude Code (`claude`)** | Registered via `claude plugin` from `dist/claude/` | `~/.claude/agents/` | `~/.claude/agent-stack/bin/agent-stack-delegate` | `~/.claude/CLAUDE.md` |
-| **Codex CLI (`codex`)** | Copied per-skill into `~/.codex/skills/` (preserves `.system/`) | `~/.codex/agents/` | `~/.codex/agent-stack/bin/agent-stack-delegate` | `~/.codex/AGENTS.md` |
+| **Codex CLI (`codex`)** | Registered as `agent-stack@agent-stack-local` via `codex plugin` | `~/.codex/agents/` | `~/.codex/agent-stack/bin/agent-stack-delegate` | `~/.codex/AGENTS.md` |
 | **Oh My Pi (`omp`)** | Copied per-skill into `~/.omp/agent/skills/` | `~/.omp/agent/agents/` | `~/.omp/agent-stack/bin/agent-stack-delegate` | `~/.omp/agent/AGENTS.md` |
 
 Existing user-owned `GEMINI.md`, `CLAUDE.md`, and `AGENTS.md` files are never overwritten.
+
+Codex installation requires a `codex` CLI with `plugin marketplace` support. Start a new
+Codex session after installation and use `/skills` to find the plugin's skills. The local
+marketplace lives under `~/.codex/agent-stack/marketplace`. On migration, legacy managed
+skills identical to the new bundle are removed; changed or unrecognized copies are preserved
+and may appear alongside plugin skills. Review those copies before removing them. Agent
+definitions and the delegate binary remain separately managed; plugin registration alone
+does not install them. `--skip-plugin-cli` retains the legacy direct-skill installation.
 
 ## Prerequisites
 

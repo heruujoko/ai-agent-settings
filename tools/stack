@@ -2,6 +2,8 @@
 """Zero-symlink packager and installer for agent-stack (agy, claude, codex, omp)."""
 
 import argparse
+import filecmp
+import hashlib
 import json
 import os
 import shutil
@@ -122,6 +124,7 @@ def build_codex(out_dir: Path, delegate_bin: Path | None = None) -> Path:
     dest.mkdir(parents=True)
 
     copy_file_clean(REPO_ROOT / "harnesses" / "codex" / "manifest.json", dest / "manifest.json")
+    copy_file_clean(REPO_ROOT / "harnesses" / "codex" / "plugin.json", dest / "plugin.json")
     copy_tree_clean(REPO_ROOT / "skills", dest / "skills")
     copy_tree_clean(REPO_ROOT / "agents", dest / "agents")
     copy_file_clean(REPO_ROOT / "AGENTS.md", dest / "AGENTS.md")
@@ -351,15 +354,211 @@ def install_claude(
     print(f"installed claude -> {home / '.claude'}")
 
 
-def install_codex(out_dir: Path, home: Path, delegate_bin: Path | None = None) -> None:
+CODEX_PLUGIN_ID = "agent-stack@agent-stack-local"
+
+
+def codex_cli(home: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    executable = shutil.which("codex")
+    if not executable:
+        raise RuntimeError("Codex CLI not found; install it before installing the Codex plugin")
+    env = dict(os.environ, CODEX_HOME=str(home / ".codex"))
+    result = subprocess.run([executable, "plugin", *args], env=env, check=False,
+                            capture_output=True, text=True)
+    if check and result.returncode:
+        raise RuntimeError(f"codex plugin {' '.join(args)} failed: {result.stderr.strip() or result.stdout.strip()}")
+    return result
+
+
+def codex_marketplace_is_ours(home: Path) -> bool:
+    result = codex_cli(home, "marketplace", "list", "--json")
+    marketplaces = json.loads(result.stdout).get("marketplaces", [])
+    expected = (home / ".codex" / "agent-stack" / "marketplace").resolve()
+    matches = [m for m in marketplaces if m.get("name") == "agent-stack-local"]
+    if not matches:
+        return False
+    if len(matches) != 1 or not matches[0].get("root") or Path(matches[0]["root"]).resolve() != expected:
+        raise RuntimeError("agent-stack-local marketplace already points to another location; refusing to change it")
+    return True
+
+
+def same_tree(left: Path, right: Path) -> bool:
+    if left.is_symlink() or right.is_symlink() or not left.is_dir() or not right.is_dir():
+        return False
+    left_paths = {p.relative_to(left) for p in left.rglob("*")}
+    right_paths = {p.relative_to(right) for p in right.rglob("*")}
+    if left_paths != right_paths:
+        return False
+    return all(not (left / p).is_symlink() and not (right / p).is_symlink()
+               and ((left / p).is_dir() and (right / p).is_dir()
+                    or (left / p).is_file() and (right / p).is_file()
+                    and filecmp.cmp(left / p, right / p, shallow=False)) for p in left_paths)
+
+
+def tree_digest(root: Path) -> str:
+    if root.is_symlink() or not root.is_dir():
+        raise RuntimeError(f"refusing to replace non-directory marketplace bundle {root}")
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise RuntimeError(f"refusing to replace marketplace bundle containing symlink {path}")
+        relative = path.relative_to(root).as_posix().encode()
+        digest.update(len(relative).to_bytes(8, "big"))
+        digest.update(relative)
+        digest.update(b"d" if path.is_dir() else b"f")
+        if path.is_file():
+            content = path.read_bytes()
+            digest.update(len(content).to_bytes(8, "big"))
+            digest.update(content)
+        elif not path.is_dir():
+            raise RuntimeError(f"refusing to replace unusual marketplace entry {path}")
+    return digest.hexdigest()
+
+
+def migrate_codex_skills(home: Path, bundle: Path) -> None:
+    skills = home / ".codex" / "skills"
+    manifest = skills / MANIFEST_FILENAME
+    if skills.is_symlink() or not manifest.is_file():
+        return
+    try:
+        names = json.loads(manifest.read_text(encoding="utf-8")).get("skills", [])
+    except (ValueError, OSError):
+        print(f"WARNING: cannot read legacy skill manifest {manifest}; preserving it", file=sys.stderr)
+        return
+    preserved = []
+    for name in names:
+        if not isinstance(name, str) or Path(name).name != name or name in (".", ".."):
+            preserved.append(name)
+            continue
+        target = skills / name
+        if same_tree(target, bundle / "skills" / name):
+            shutil.rmtree(target)
+        elif target.exists() or target.is_symlink():
+            preserved.append(name)
+            print(f"WARNING: preserving legacy skill {target}; it may duplicate the plugin skill", file=sys.stderr)
+    if preserved:
+        manifest.write_text(json.dumps({"name": "agent-stack", "skills": preserved}, indent=2) + "\n", encoding="utf-8")
+    else:
+        manifest.unlink()
+
+
+def install_codex_agents(src: Path, dst: Path) -> None:
+    """Update only files whose previous contents we can prove were managed."""
+    dst.mkdir(parents=True, exist_ok=True)
+    manifest = dst / MANIFEST_FILENAME
+    try:
+        manifest_data = json.loads(manifest.read_text(encoding="utf-8"))
+        previous = manifest_data.get("hashes", {})
+        legacy_names = manifest_data.get("files", []) if manifest_data.get("name") == "agent-stack" else []
+    except (OSError, ValueError):
+        previous = {}
+        legacy_names = []
+    current = {}
+    for entry in sorted(src.iterdir()):
+        if not entry.is_file() or entry.name.startswith("."):
+            continue
+        target = dst / entry.name
+        if target.exists() or target.is_symlink():
+            if target.is_symlink() or not target.is_file():
+                continue
+            digest = hashlib.sha256(target.read_bytes()).hexdigest()
+            if digest != previous.get(entry.name) and not (entry.name in legacy_names and filecmp.cmp(target, entry, shallow=False)):
+                print(f"WARNING: preserving untracked or modified agent {target}", file=sys.stderr)
+                continue
+        copy_file_clean(entry, target)
+        current[entry.name] = hashlib.sha256(target.read_bytes()).hexdigest()
+    # Do not remove stale files: their contents may have been customized.
+    manifest.write_text(json.dumps({"name": "agent-stack", "files": list(current), "hashes": current}, indent=2) + "\n", encoding="utf-8")
+
+
+def uninstall_codex_agents(dst: Path) -> None:
+    manifest = dst / MANIFEST_FILENAME
+    try:
+        hashes = json.loads(manifest.read_text(encoding="utf-8")).get("hashes", {})
+    except (OSError, ValueError):
+        return
+    for name, digest in hashes.items():
+        if Path(name).name != name:
+            continue
+        target = dst / name
+        if target.is_file() and not target.is_symlink() and hashlib.sha256(target.read_bytes()).hexdigest() == digest:
+            target.unlink()
+    manifest.unlink()
+
+
+def install_codex_binary(bundle: Path, home: Path) -> None:
+    target = delegate_bin_target("codex", home)
+    stamp = target.with_name(target.name + ".sha256")
+    if target.exists() or target.is_symlink():
+        if target.is_symlink() or not target.is_file():
+            print(f"WARNING: preserving untracked or modified delegate binary {target}", file=sys.stderr)
+            return
+        old_hash = stamp.read_text(encoding="utf-8").strip() if stamp.is_file() and not stamp.is_symlink() else None
+        if hashlib.sha256(target.read_bytes()).hexdigest() != old_hash:
+            print(f"WARNING: preserving untracked or modified delegate binary {target}", file=sys.stderr)
+            return
+    install_delegate_binary(bundle, home, "codex")
+    stamp.write_text(hashlib.sha256(target.read_bytes()).hexdigest() + "\n", encoding="utf-8")
+
+
+def uninstall_codex_binary(home: Path) -> None:
+    target = delegate_bin_target("codex", home)
+    stamp = target.with_name(target.name + ".sha256")
+    if stamp.is_file() and not stamp.is_symlink():
+        if target.is_file() and not target.is_symlink() and hashlib.sha256(target.read_bytes()).hexdigest() == stamp.read_text(encoding="utf-8").strip():
+            target.unlink()
+        stamp.unlink()
+
+
+def install_codex(out_dir: Path, home: Path, delegate_bin: Path | None = None,
+                  skip_plugin_cli: bool = False) -> None:
     bundle = out_dir / "codex"
     if not bundle.is_dir() or not (bundle / "bin" / DELEGATE_BIN_NAME).is_file():
         bundle = build_codex(out_dir, delegate_bin=delegate_bin)
 
-    install_managed_skills(bundle, home / ".codex" / "skills", {".system"}, "codex")
-    install_managed_files(bundle / "agents", home / ".codex" / "agents")
+    if skip_plugin_cli:
+        install_managed_skills(bundle, home / ".codex" / "skills", {".system"}, "codex")
+    else:
+        marketplace = home / ".codex" / "agent-stack" / "marketplace"
+        (home / ".codex").mkdir(parents=True, exist_ok=True)
+        codex_marketplace_is_ours(home)
+        if marketplace.is_symlink():
+            raise RuntimeError(f"marketplace directory {marketplace} is a symlink; preserving it")
+        marketplace.mkdir(parents=True, exist_ok=True)
+        plugin_dir = marketplace / "plugin"
+        stamp = marketplace / ".agent-stack-bundle.sha256"
+        metadata = marketplace / ".agents" / "plugins" / "marketplace.json"
+        marketplace_data = {"name": "agent-stack-local", "plugins": [{
+            "name": "agent-stack", "source": {"source": "local", "path": "./plugin"},
+            "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+            "category": "Productivity"}]}
+        if metadata.exists() or metadata.is_symlink():
+            try:
+                if metadata.is_symlink() or json.loads(metadata.read_text(encoding="utf-8")) != marketplace_data:
+                    raise RuntimeError(f"marketplace metadata {metadata} has untracked or modified content; preserving it")
+            except (OSError, ValueError) as exc:
+                raise RuntimeError(f"cannot validate marketplace metadata {metadata}; preserving it") from exc
+        if plugin_dir.exists() or plugin_dir.is_symlink():
+            if not stamp.is_file() or stamp.is_symlink() or tree_digest(plugin_dir) != stamp.read_text(encoding="utf-8").strip():
+                raise RuntimeError(f"marketplace bundle {plugin_dir} has untracked or modified content; preserving it")
+        elif stamp.exists() or stamp.is_symlink():
+            raise RuntimeError(f"orphaned marketplace ownership marker {stamp}; preserving it")
+        copy_tree_clean(bundle, plugin_dir)
+        stamp.write_text(tree_digest(plugin_dir) + "\n", encoding="utf-8")
+        metadata.parent.mkdir(parents=True, exist_ok=True)
+        if not metadata.exists():
+            metadata.write_text(json.dumps(marketplace_data, indent=2) + "\n", encoding="utf-8")
+        codex_cli(home, "marketplace", "add", str(marketplace), "--json")
+        codex_cli(home, "add", CODEX_PLUGIN_ID, "--json")
+        migrate_codex_skills(home, bundle)
+    if skip_plugin_cli:
+        install_managed_files(bundle / "agents", home / ".codex" / "agents")
+    else:
+        install_codex_agents(bundle / "agents", home / ".codex" / "agents")
     copy_if_missing(bundle / "AGENTS.md", home / ".codex" / "AGENTS.md")
-    install_delegate_binary(bundle, home, "codex")
+    if skip_plugin_cli:
+        install_delegate_binary(bundle, home, "codex")
+    else:
+        install_codex_binary(bundle, home)
     print(f"installed codex -> {home / '.codex'}")
 
 
@@ -382,13 +581,18 @@ def cmd_install(args: argparse.Namespace) -> int:
 
     # Compile delegate binary at most once if any selected bundle needs building
     delegate_bin: Path | None = None
-    needs_build = any(
+    needs_build = "codex" in harnesses or any(
         not (out_dir / name).is_dir()
         or not (out_dir / name / "bin" / DELEGATE_BIN_NAME).is_file()
         for name in harnesses
     )
     if needs_build:
         delegate_bin = build_delegate_binary(out_dir)
+
+    # Always rebuild Codex: its bundle is the source of the native plugin and may be
+    # stale even when an older dist directory and delegate binary already exist.
+    if "codex" in harnesses:
+        build_codex(out_dir, delegate_bin=delegate_bin)
 
     for name in harnesses:
         if name == "agy":
@@ -398,7 +602,7 @@ def cmd_install(args: argparse.Namespace) -> int:
                 out_dir, home, skip_plugin_cli=args.skip_plugin_cli, delegate_bin=delegate_bin
             )
         elif name == "codex":
-            install_codex(out_dir, home, delegate_bin=delegate_bin)
+            install_codex(out_dir, home, delegate_bin=delegate_bin, skip_plugin_cli=args.skip_plugin_cli)
         elif name == "omp":
             install_omp(out_dir, home, delegate_bin=delegate_bin)
     return 0
@@ -426,11 +630,24 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
                     )
             print("uninstalled claude")
         elif name == "codex":
+            if not args.skip_plugin_cli:
+                if codex_marketplace_is_ours(home):
+                    result = codex_cli(home, "list", "--json")
+                    installed = json.loads(result.stdout).get("installed", [])
+                    if any(p.get("pluginId") == CODEX_PLUGIN_ID for p in installed):
+                        codex_cli(home, "remove", CODEX_PLUGIN_ID, "--json")
+                    codex_cli(home, "marketplace", "remove", "agent-stack-local", "--json")
             skills_dst = home / ".codex" / "skills"
-            if not skills_dst.is_symlink():
+            if args.skip_plugin_cli and not skills_dst.is_symlink():
                 uninstall_managed_entries(skills_dst, "skills", is_dir=True)
-            uninstall_managed_entries(home / ".codex" / "agents", "files", is_dir=False)
-            uninstall_delegate_binary("codex", home)
+            if args.skip_plugin_cli:
+                uninstall_managed_entries(home / ".codex" / "agents", "files", is_dir=False)
+            else:
+                uninstall_codex_agents(home / ".codex" / "agents")
+            if args.skip_plugin_cli:
+                uninstall_delegate_binary("codex", home)
+            else:
+                uninstall_codex_binary(home)
             print("uninstalled codex")
         elif name == "omp":
             skills_dst = home / ".omp" / "agent" / "skills"
@@ -455,8 +672,13 @@ def harness_installed(name: str, home: Path) -> bool:
             and delegate_binary_installed("claude", home)
         )
     if name == "codex":
+        try:
+            plugins = json.loads(codex_cli(home, "list", "--json").stdout).get("installed", [])
+            plugin_ok = any(p.get("pluginId") == CODEX_PLUGIN_ID and p.get("enabled") for p in plugins)
+        except (RuntimeError, subprocess.SubprocessError, ValueError):
+            plugin_ok = False
         return (
-            (home / ".codex" / "skills" / MANIFEST_FILENAME).is_file()
+            plugin_ok
             and (home / ".codex" / "agents" / MANIFEST_FILENAME).is_file()
             and delegate_binary_installed("codex", home)
         )
