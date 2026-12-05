@@ -1,6 +1,6 @@
 ---
+name: pr_monkey
 description: PR maintenance agent
-model: 9router/shield
 thinking: low
 ---
 

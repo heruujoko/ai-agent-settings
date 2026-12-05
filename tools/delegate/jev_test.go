@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -197,4 +198,36 @@ func TestSelectTargetFallbacks(t *testing.T) {
 			t.Fatalf("expected fallback on incomplete CF envelope, got %+v", res)
 		}
 	})
+}
+
+func TestBuildJevRequestBodySharpenedInstructions(t *testing.T) {
+	body, err := buildJevRequestBody("agy", "implementer", "task", "/repo", sampleHealthy(), &JevConfig{Provider: "hosted", Model: DefaultJevHostedModel})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var payload struct {
+		Questions struct {
+			Target struct {
+				Type         string            `json:"type"`
+				Instructions string            `json:"instructions"`
+				Criteria     map[string]string `json:"criteria"`
+			} `json:"target"`
+		} `json:"questions"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+
+	inst := payload.Questions.Target.Instructions
+	for _, want := range []string{"complexity", "circuit_state", "closed over half_open", "description"} {
+		if !strings.Contains(inst, want) {
+			t.Fatalf("instructions missing %q: %q", want, inst)
+		}
+	}
+
+	// Descriptions must stay attached to each candidate's criteria entry.
+	if got := payload.Questions.Target.Criteria["codex:terra"]; !strings.Contains(got, "Primary implementer") {
+		t.Fatalf("criteria codex:terra = %q, want original description", got)
+	}
 }
