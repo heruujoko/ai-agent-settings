@@ -123,6 +123,26 @@ def load_config(env=None, harness="claude", home=None):
         cfg["jev_url"] = endpoint  # backwards compatibility alias
         cfg["api_key"] = (_get_env_var(env, "API_KEY")
                           or env.get("JEV_API_KEY", ""))
+    cloudflare_env_present = bool(env.get("CLOUDFLARE_ACCOUNT_ID")
+                                  or env.get("CLOUDFLARE_API_TOKEN"))
+    cfg["key_hint"] = ""
+    if not cfg["api_key"]:
+        if provider == "cloudflare":
+            cfg["key_hint"] = (
+                "cloudflare: CLOUDFLARE_API_TOKEN not set; see the setup-cloudflare skill "
+                "or run: ./tools/stack doctor"
+            )
+        elif cloudflare_env_present:
+            cfg["key_hint"] = (
+                "CLOUDFLARE_* credentials present but AGENT_STACK_PROVIDER is not cloudflare "
+                "(defaulting to hosted); set AGENT_STACK_PROVIDER=cloudflare — see "
+                "setup-cloudflare skill"
+            )
+        else:
+            cfg["key_hint"] = (
+                "hosted: AGENT_STACK_API_KEY not set; see the setup-cloudflare skill "
+                "or run: ./tools/stack doctor"
+            )
     resolved_home = home if home is not None else env.get("HOME")
     path = _get_env_var(env, "CONFIG") or os.path.join(
         profiles.store_dir(home=resolved_home, harness=harness), "config.json"
@@ -232,7 +252,7 @@ def evaluate_native(payload, cfg, post, profile=None, harness="claude", home=Non
     if len(raw.encode("utf-8")) > MAX_INPUT_BYTES:
         return "ask", "tool input exceeds agent-stack budget", False
     if not cfg["api_key"]:
-        return "ask", "provider API key not set", False
+        return "ask", cfg.get("key_hint") or "provider API key not set", False
     answer = post(build_request(payload, cfg, profile=profile, harness=harness, home=home), cfg)
     decision = map_answer(answer, cfg["min_confidence"])
     if decision is None:
@@ -274,6 +294,17 @@ def emit(decision, reason="", respect_saved_permission=False, mode=None):
     sys.stdout.write("\n")
 
 
+def safe_error_message(exc):
+    """Include useful error text without echoing configured credentials."""
+    message = str(exc)
+    secrets = [value for key, value in os.environ.items()
+               if (key.startswith(("AGENT_STACK_", "CLOUDFLARE_", "TRIBUNAL_"))
+                   or key in ("JEV_API_KEY", "CCV_API_KEY")) and value]
+    for secret in sorted(secrets, key=len, reverse=True):
+        message = message.replace(secret, "[REDACTED]")
+    return message[:200]
+
+
 def main():
     try:
         mode = parse_mode(sys.argv[1:])
@@ -291,7 +322,7 @@ def main():
         emit(decision, reason, eligible, mode=mode)
     except (ValueError, OSError, KeyError, TypeError) as exc:
         # Known config/provider/transport errors should force a human prompt.
-        emit("ask", f"agent-stack unavailable: {type(exc).__name__}", mode=mode)
+        emit("ask", f"agent-stack unavailable: {type(exc).__name__}: {safe_error_message(exc)}", mode=mode)
     except Exception as exc:  # unexpected failure: native permissions remain in charge
         print(f"agent-stack: {type(exc).__name__}", file=sys.stderr)
         sys.exit(1)

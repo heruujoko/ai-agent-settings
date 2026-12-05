@@ -480,6 +480,97 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0 if all_ok else 1
 
 
+def cmd_doctor(args: argparse.Namespace) -> int:
+    checks: list[dict[str, str]] = []
+
+    def add(name: str, status: str, detail: str, harness: str | None = None) -> None:
+        check = {"name": name, "status": status, "detail": detail}
+        if harness is not None:
+            check["harness"] = harness
+        checks.append(check)
+
+    provider = os.environ.get("AGENT_STACK_PROVIDER")
+    if provider is None or provider == "":
+        provider = "hosted"
+        add("provider", "warn", "AGENT_STACK_PROVIDER not set; defaults to hosted")
+    elif provider not in ("hosted", "cloudflare"):
+        add("provider", "fail", "AGENT_STACK_PROVIDER must be hosted or cloudflare")
+    else:
+        add("provider", "ok", f"provider is {provider}")
+
+    hosted_key = os.environ.get("AGENT_STACK_API_KEY") or os.environ.get("JEV_API_KEY")
+    cloudflare_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+    cloudflare_token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
+    if provider == "cloudflare":
+        credentials_ok = bool(cloudflare_id and cloudflare_id.isalnum() and cloudflare_token)
+        add("credentials", "ok" if credentials_ok else "fail",
+            "Cloudflare credentials are present and valid" if credentials_ok
+            else "CLOUDFLARE_ACCOUNT_ID must be alphanumeric and CLOUDFLARE_API_TOKEN must be set")
+    else:
+        credentials_ok = bool(hosted_key)
+        add("credentials", "ok" if credentials_ok else "fail",
+            "hosted API key is present" if credentials_ok
+            else "AGENT_STACK_API_KEY or JEV_API_KEY not set")
+    if provider == "hosted" and not hosted_key and (cloudflare_id or cloudflare_token):
+        add("drift", "warn",
+            "CLOUDFLARE_* credentials present; set AGENT_STACK_PROVIDER=cloudflare (setup-cloudflare skill)")
+
+    home = Path(args.home).resolve()
+    harnesses = {}
+    for name in selected_harnesses(args.harness):
+        per_harness: list[dict[str, str]] = []
+        before = len(checks)
+        delegate_ok = delegate_binary_installed(name, home)
+        add("delegate", "ok" if delegate_ok else "fail",
+            "delegate binary installed" if delegate_ok else "delegate binary missing", name)
+        config_override = os.environ.get("AGENT_STACK_CONFIG")
+        config_path = (Path(config_override) if config_override else
+                       home / HARNESS_CONFIG_DIRS[name] / "agent-stack" / "config.json")
+        if config_override and not config_path.exists():
+            config_status, config_detail = "fail", "AGENT_STACK_CONFIG file does not exist"
+        elif not config_path.exists():
+            config_status, config_detail = "ok", "optional config file absent"
+        else:
+            try:
+                with config_path.open(encoding="utf-8") as config_file:
+                    parsed = json.load(config_file)
+                valid = isinstance(parsed, dict)
+                config_status = "ok" if valid else "fail"
+                config_detail = "config file is valid JSON object" if valid else "config must be a JSON object"
+            except (OSError, json.JSONDecodeError):
+                config_status, config_detail = "fail", "config file is missing or invalid JSON"
+        add("config", config_status, config_detail, name)
+        per_harness.extend(checks[before:])
+        harnesses[name] = {"checks": per_harness}
+
+    timeout = os.environ.get("AGENT_STACK_TIMEOUT")
+    confidence = os.environ.get("AGENT_STACK_MIN_CONFIDENCE")
+    settings_ok = True
+    if timeout is not None:
+        try:
+            settings_ok = int(timeout) > 0
+        except ValueError:
+            settings_ok = False
+    if confidence is not None:
+        try:
+            value = float(confidence)
+            settings_ok = settings_ok and 0 <= value <= 1 and value == value and abs(value) != float("inf")
+        except ValueError:
+            settings_ok = False
+    add("settings", "ok" if settings_ok else "fail",
+        "timeout and confidence settings are valid" if settings_ok
+        else "AGENT_STACK_TIMEOUT must be int > 0 and AGENT_STACK_MIN_CONFIDENCE must be in [0,1]")
+
+    provider_checks = [check for check in checks if "harness" not in check]
+    if args.json:
+        print(json.dumps({"provider_checks": provider_checks, "harnesses": harnesses}))
+    else:
+        for check in checks:
+            harness = f" {check['harness']}" if "harness" in check else ""
+            print(f"[{check['status']}] {check['name']}{harness} — {check['detail']}")
+    return 0 if all(check["status"] == "ok" for check in checks) else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
@@ -521,6 +612,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_status = sub.add_parser("status", parents=[common], help="Check installation status")
     p_status.set_defaults(func=cmd_status)
+
+    p_doctor = sub.add_parser("doctor", parents=[common], help="Check provider and harness configuration")
+    p_doctor.add_argument("--json", action="store_true", help="Print machine-readable JSON")
+    p_doctor.set_defaults(func=cmd_doctor)
 
     return parser
 

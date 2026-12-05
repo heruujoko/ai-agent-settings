@@ -39,6 +39,16 @@ class HookContractTests(HomeTestCase):
         self.assertEqual(json.loads(proc.stdout)["hookSpecificOutput"]
                          ["permissionDecision"], "ask")
 
+    def test_cloudflare_drift_reason_is_actionable_and_redacted(self):
+        proc = self.run_hook({"tool_name": "Bash", "tool_input": {"command": "ls -la"}},
+                             {"CLOUDFLARE_ACCOUNT_ID": "abc123def456",
+                              "CLOUDFLARE_API_TOKEN": "test-token"}, mode_flag="--claude")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        result = json.loads(proc.stdout)
+        self.assertEqual(result["decision"], "ask")
+        self.assertIn("AGENT_STACK_PROVIDER", result["reason"])
+        self.assertNotIn("test-token", proc.stdout + proc.stderr)
+
     def test_invalid_provider_asks_explicitly(self):
         self.assert_asks({"AGENT_STACK_PROVIDER": "typo"})
 
