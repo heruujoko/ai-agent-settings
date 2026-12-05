@@ -205,6 +205,8 @@ All environment variables use the `AGENT_STACK_*` prefix:
 - `AGENT_STACK_MODEL`, `AGENT_STACK_TIMEOUT`, `AGENT_STACK_MIN_CONFIDENCE`
 - `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (when `AGENT_STACK_PROVIDER=cloudflare`)
 
+Use `./tools/stack doctor` to verify the provider contract and harness setup.
+
 ## Verification
 
 ```bash
@@ -212,5 +214,6 @@ All environment variables use the `AGENT_STACK_*` prefix:
 ./tools/stack build
 agy plugin validate dist/agy
 python3 -m unittest discover -s tools/tests -p 'test_*.py' -v
+./tools/stack doctor
 python3 -I tools/tests/test_agent_guard.py
 ```

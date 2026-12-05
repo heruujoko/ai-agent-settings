@@ -75,6 +75,9 @@ for v in ("AGENT_STACK_PROVIDER", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN
 All three `set` → done. Any `MISSING` → the profile was not sourced or the
 lines were not added; go back to Step 2.
 
+From the plugin repository, you can also run `./tools/stack doctor`; the Python
+check above remains the portable fallback when the repository is not available.
+
 If the variables are `set` in the *current* session but the user skipped the
 profile edit, warn: **a new terminal will not inherit them** — persistence
 requires Step 2.

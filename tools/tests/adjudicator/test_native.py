@@ -45,7 +45,7 @@ class NativeDecisionTests(HomeTestCase):
                 result = self.run_native(**case)
                 self.assertEqual(result["decision"], "ask")
                 self.assertFalse(result["respect_saved_permission"])
-                self.assertNotIn("secret", result["reason"])
+                self.assertNotIn("test-token", result["reason"])
 
     def test_fast_path_is_not_a_saved_permission(self):
         result = self.run_native(payload={"tool_name": "Read", "tool_input": {}})

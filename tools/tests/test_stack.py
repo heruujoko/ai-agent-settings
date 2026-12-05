@@ -26,14 +26,85 @@ def find_symlinks(root: Path) -> list[Path]:
     return found
 
 
-def run_stack(*args: str) -> subprocess.CompletedProcess[str]:
+def run_stack(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    if env is not None:
+        clean = {k: v for k, v in os.environ.items()
+                 if not k.startswith(("AGENT_STACK_", "CLOUDFLARE_")) and k != "JEV_API_KEY"}
+        clean.update(env)
+        env = clean
     return subprocess.run(
         [sys.executable, str(STACK_CLI), *args],
         cwd=str(REPO_ROOT),
         capture_output=True,
         text=True,
         check=False,
+        env=env,
     )
+
+
+class TestStackDoctor(unittest.TestCase):
+    def prepare_home(self, home: Path, harnesses=("agy", "claude", "codex", "omp")) -> None:
+        for harness, config_dir in (("agy", ".gemini"), ("claude", ".claude"),
+                                    ("codex", ".codex"), ("omp", ".omp")):
+            if harness not in harnesses:
+                continue
+            binary = home / config_dir / "agent-stack" / "bin" / "agent-stack-delegate"
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            binary.write_text("stub", encoding="utf-8")
+            binary.chmod(0o755)
+
+    def test_healthy_cloudflare(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            self.prepare_home(home)
+            res = run_stack("doctor", "--home", str(home), env={
+                "AGENT_STACK_PROVIDER": "cloudflare", "CLOUDFLARE_ACCOUNT_ID": "abc123def456",
+                "CLOUDFLARE_API_TOKEN": "test-token"})
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertNotIn("[fail]", res.stdout)
+            self.assertNotIn("test-token", res.stdout + res.stderr)
+
+    def test_drift_and_no_secret_leak(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            self.prepare_home(home)
+            res = run_stack("doctor", "--home", str(home), "--harness", "claude", env={
+                "CLOUDFLARE_ACCOUNT_ID": "abc123def456", "CLOUDFLARE_API_TOKEN": "test-token"})
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("AGENT_STACK_PROVIDER=cloudflare", res.stdout)
+            self.assertNotIn("test-token", res.stdout + res.stderr)
+
+    def test_cloudflare_missing_token_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            self.prepare_home(home)
+            res = run_stack("doctor", "--home", str(home), "--harness", "claude", env={
+                "AGENT_STACK_PROVIDER": "cloudflare", "CLOUDFLARE_ACCOUNT_ID": "abc123def456"})
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("[fail] credentials", res.stdout)
+
+    def test_invalid_provider_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            self.prepare_home(home)
+            res = run_stack("doctor", "--home", str(home), "--harness", "claude", env={
+                "AGENT_STACK_PROVIDER": "typo", "AGENT_STACK_API_KEY": "test-token"})
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("[fail] provider", res.stdout)
+            self.assertNotIn("test-token", res.stdout + res.stderr)
+
+    def test_json_shape_and_secret_redaction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            self.prepare_home(home, ("claude",))
+            res = run_stack("doctor", "--home", str(home), "--harness", "claude", "--json", env={
+                "AGENT_STACK_PROVIDER": "cloudflare", "CLOUDFLARE_ACCOUNT_ID": "abc123def456",
+                "CLOUDFLARE_API_TOKEN": "test-token"})
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            data = json.loads(res.stdout)
+            self.assertEqual(set(data), {"provider_checks", "harnesses"})
+            self.assertIn("claude", data["harnesses"])
+            self.assertNotIn("test-token", res.stdout + res.stderr)
 
 
 class TestStackBuild(unittest.TestCase):
