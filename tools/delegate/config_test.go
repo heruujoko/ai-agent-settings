@@ -153,3 +153,29 @@ func TestConfigValidationErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestExampleConfigParses(t *testing.T) {
+	data, err := os.ReadFile("delegation.example.json")
+	if err != nil {
+		t.Fatalf("read delegation.example.json: %v", err)
+	}
+	cfg, err := ParseConfig(data)
+	if err != nil {
+		t.Fatalf("ParseConfig(delegation.example.json): %v", err)
+	}
+	for _, role := range []string{"planner", "implementer", "reviewer", "ops"} {
+		if len(cfg.Roles[role]) == 0 {
+			t.Fatalf("example config missing role %q", role)
+		}
+	}
+	for range cfg.Roles["planner"] {
+		if !isReadOnlyRole("planner") {
+			t.Fatal("planner expected to be read-only role")
+		}
+	}
+	for range cfg.Roles["implementer"] {
+		if isReadOnlyRole("implementer") {
+			t.Fatal("implementer must not be a read-only role")
+		}
+	}
+}

@@ -194,6 +194,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	role := fs.String("role", "", "delegation role")
 	handoff := fs.String("handoff", "", "path to handoff markdown file")
 	task := fs.String("task", "", "short task summary for jev routing")
+	target := fs.String("target", "", "pin a specific configured target_id (harness:model), bypassing jev")
 	cwd := fs.String("cwd", "", "working directory")
 	timeout := fs.Int("timeout", DefaultRunTimeoutSec, "per-attempt timeout in seconds")
 	maxFailovers := fs.Int("max-failovers", DefaultMaxFailovers, "maximum automatic failovers")
@@ -209,6 +210,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		Role:         *role,
 		Handoff:      *handoff,
 		Task:         *task,
+		Target:       *target,
 		Cwd:          *cwd,
 		Home:         *home,
 		TimeoutSec:   *timeout,

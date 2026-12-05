@@ -20,16 +20,18 @@ const (
 )
 
 type AttemptRecord struct {
-	Attempt    int       `json:"attempt"`
-	TargetID   string    `json:"target_id"`
-	Candidate  Candidate `json:"candidate"`
-	Source     string    `json:"source"`
-	Status     string    `json:"status"` // "success" | "blocked" | "failed"
-	ExitCode   int       `json:"exit_code"`
-	OutputFile string    `json:"output_file"`
-	Error      string    `json:"error,omitempty"`
-	StartedAt  string    `json:"started_at"`
-	FinishedAt string    `json:"finished_at"`
+	Attempt        int       `json:"attempt"`
+	TargetID       string    `json:"target_id"`
+	Candidate      Candidate `json:"candidate"`
+	Source         string    `json:"source"`
+	Status         string    `json:"status"` // "success" | "blocked" | "failed"
+	ExitCode       int       `json:"exit_code"`
+	OutputFile     string    `json:"output_file"`
+	Error          string    `json:"error,omitempty"`
+	ErrorKind      string    `json:"error_kind,omitempty"`
+	ErrorSignature string    `json:"error_signature,omitempty"`
+	StartedAt      string    `json:"started_at"`
+	FinishedAt     string    `json:"finished_at"`
 }
 
 type HandoffStatus struct {
@@ -51,6 +53,7 @@ type RunOptions struct {
 	Role         string
 	Handoff      string
 	Task         string
+	Target       string
 	Cwd          string
 	Home         string
 	TimeoutSec   int
@@ -82,7 +85,7 @@ type gitSnapshot struct {
 
 func isReadOnlyRole(role string) bool {
 	switch strings.ToLower(strings.TrimSpace(role)) {
-	case "reviewer", "researcher":
+	case "reviewer", "researcher", "planner":
 		return true
 	default:
 		return false
@@ -303,6 +306,36 @@ func jsonContainsBlocked(v any) bool {
 	return false
 }
 
+// headlessDeniedAction mirrors the per-action entries in agy's denied_actions array.
+type headlessDeniedAction struct {
+	Action      string `json:"action,omitempty"`
+	DisplayName string `json:"display_name,omitempty"`
+}
+
+// hasHeadlessDeniedActions detects agy headless runs that exited 0 because every
+// requested tool was auto-denied: JSON lines carry an empty "response" and a
+// non-empty "denied_actions" array (e.g.
+// {"status":"SUCCESS","response":"","denied_actions":[{"action":"command","display_name":"Bash"}]}).
+func hasHeadlessDeniedActions(output string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "{") {
+			continue
+		}
+		var obj struct {
+			Response      string                 `json:"response"`
+			DeniedActions []headlessDeniedAction `json:"denied_actions"`
+		}
+		if err := json.Unmarshal([]byte(trimmed), &obj); err != nil {
+			continue
+		}
+		if obj.Response == "" && len(obj.DeniedActions) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // Run executes the routing, subprocess invocation, circuit-breaker updates, and failover loop.
 func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 	if err := ValidateHarness(opts.Orchestrator); err != nil {
@@ -393,13 +426,60 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 	}
 
 	statusFile := statusFilePath(opts.Handoff)
+	// Optional target pin: --target restricts execution to one configured healthy
+	// candidate with no failover to the role's other candidates.
+	pinnedSource := ""
 	remaining := append([]HealthyCandidate(nil), healthy...)
+	if pinnedTarget := strings.TrimSpace(opts.Target); pinnedTarget != "" {
+		found := false
+		for _, h := range remaining {
+			if h.TargetID == pinnedTarget {
+				remaining = []HealthyCandidate{h}
+				pinnedSource = "pinned"
+				found = true
+				break
+			}
+		}
+		if !found {
+			return RunResult{
+				Status:   "unavailable",
+				Source:   "pinned",
+				Reason:   fmt.Sprintf("requested target %q is not available for role %q", pinnedTarget, opts.Role),
+				Excluded: excluded,
+			}, nil
+		}
+	}
 	attempts := make([]AttemptRecord, 0, len(remaining))
 	failovers := 0
+	// Defensive loop guard: a target is executed at most once per Run, no matter
+	// what selection or failover path produces it.
+	triedTargets := map[string]bool{}
 
 	for len(remaining) > 0 {
 		sel := SelectTarget(ctx, opts.Orchestrator, opts.Role, opts.Task, cwd, remaining, env, opts.HTTPClient)
 		chosen := sel.Selected
+		if chosen.TargetID == "" {
+			break
+		}
+		if triedTargets[chosen.TargetID] {
+			// Selection returned an already-tried target: drop it and continue
+			// with the rest; if nothing distinct remains the run ends failed.
+			next := make([]HealthyCandidate, 0, len(remaining)-1)
+			for _, h := range remaining {
+				if h.TargetID != chosen.TargetID {
+					next = append(next, h)
+				}
+			}
+			remaining = next
+			continue
+		}
+		triedTargets[chosen.TargetID] = true
+		// A pinned run keeps Source "pinned" on every record regardless of the
+		// internal selection path (single candidate -> "single").
+		source := sel.Source
+		if pinnedSource != "" {
+			source = pinnedSource
+		}
 		attemptNum := len(attempts) + 1
 		outFile := outputFilePath(opts.Handoff, chosen.Candidate)
 		startedAt := nowFn().UTC()
@@ -465,13 +545,21 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 		outStr := string(rawOut)
 		selectedCopy := chosen.Candidate
 
+		// 2b. Exit 0 but agy auto-denied all tool use in headless mode: no real
+		// work was done ("response" empty, "denied_actions" non-empty). Treat as a
+		// failed attempt so the circuit breaker and failover logic apply normally.
+		if execErr == nil && chosen.Candidate.Harness == "agy" && hasHeadlessDeniedActions(outStr) {
+			execErr = errors.New("headless tool permission denied (denied_actions)")
+			errMsg = execErr.Error()
+		}
+
 		// 1. Checkout/policy BLOCKED -> do NOT trip circuit breaker, do NOT fail over.
 		if isBlockedOutput(outStr) {
 			rec := AttemptRecord{
 				Attempt:    attemptNum,
 				TargetID:   chosen.TargetID,
 				Candidate:  chosen.Candidate,
-				Source:     sel.Source,
+				Source:     source,
 				Status:     "blocked",
 				ExitCode:   exitCode,
 				OutputFile: outFile,
@@ -496,7 +584,7 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 			return RunResult{
 				Status:         "blocked",
 				Selected:       &selectedCopy,
-				Source:         sel.Source,
+				Source:         source,
 				Reason:         "delegate reported BLOCKED; stopped without failover",
 				Attempts:       attempts,
 				Excluded:       excluded,
@@ -516,7 +604,7 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 				Attempt:    attemptNum,
 				TargetID:   chosen.TargetID,
 				Candidate:  chosen.Candidate,
-				Source:     sel.Source,
+				Source:     source,
 				Status:     "success",
 				ExitCode:   0,
 				OutputFile: outFile,
@@ -539,7 +627,7 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 			return RunResult{
 				Status:         "success",
 				Selected:       &selectedCopy,
-				Source:         sel.Source,
+				Source:         source,
 				Reason:         sel.Reason,
 				Attempts:       attempts,
 				Excluded:       excluded,
@@ -549,23 +637,28 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 			}, nil
 		}
 
-		// 3. Transient/availability failure -> record failure in circuit breaker.
-		store.RecordFailure(chosen.TargetID, errMsg, cfg.CircuitBreaker.FailureThreshold, finishedAt)
+		// 3. Failure (transient or deterministic) -> classify and record in the
+		// circuit breaker. Deterministic mistakes and exact signature repeats trip
+		// the circuit immediately, so the same mistake is never retried.
+		kind, sig := ClassifyFailure(errMsg, outStr)
+		store.RecordClassifiedFailure(chosen.TargetID, errMsg, kind, sig, cfg.CircuitBreaker.FailureThreshold, finishedAt)
 		if err := SaveCircuitStore(opts.Home, opts.Orchestrator, store); err != nil {
 			return RunResult{}, err
 		}
 
 		rec := AttemptRecord{
-			Attempt:    attemptNum,
-			TargetID:   chosen.TargetID,
-			Candidate:  chosen.Candidate,
-			Source:     sel.Source,
-			Status:     "failed",
-			ExitCode:   exitCode,
-			OutputFile: outFile,
-			Error:      errMsg,
-			StartedAt:  startedAt.Format(time.RFC3339),
-			FinishedAt: finishedAt.Format(time.RFC3339),
+			Attempt:        attemptNum,
+			TargetID:       chosen.TargetID,
+			Candidate:      chosen.Candidate,
+			Source:         source,
+			Status:         "failed",
+			ExitCode:       exitCode,
+			OutputFile:     outFile,
+			Error:          errMsg,
+			ErrorKind:      kind,
+			ErrorSignature: sig,
+			StartedAt:      startedAt.Format(time.RFC3339),
+			FinishedAt:     finishedAt.Format(time.RFC3339),
 		}
 		attempts = append(attempts, rec)
 
@@ -589,7 +682,7 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 			return RunResult{
 				Status:         "failed",
 				Selected:       &selectedCopy,
-				Source:         sel.Source,
+				Source:         source,
 				Reason:         reason,
 				Attempts:       attempts,
 				Excluded:       excluded,
@@ -625,7 +718,7 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 			return RunResult{
 				Status:         "failed",
 				Selected:       &selectedCopy,
-				Source:         sel.Source,
+				Source:         source,
 				Reason:         errMsg,
 				Attempts:       attempts,
 				Excluded:       excluded,

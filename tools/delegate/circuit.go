@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -17,11 +18,103 @@ const (
 	StateHalfOpen = "half_open"
 )
 
+// Failure classification kinds: deterministic mistakes must never be retried,
+// transient failures follow the normal threshold/cooldown behavior.
+const (
+	FailureKindTransient     = "transient"
+	FailureKindDeterministic = "deterministic"
+)
+
+// failurePattern is one normalized (lowercase) substring rule mapping an error
+// class to a stable signature key (e.g. "model_not_found", "auth").
+type failurePattern struct {
+	substr string
+	sigKey string
+}
+
+// deterministicPatterns lists substrings that identify a deterministic/mistake
+// failure: retrying the same command cannot fix these.
+var deterministicPatterns = []failurePattern{
+	// Model errors.
+	{substr: "model not found", sigKey: "model_not_found"},
+	{substr: "model_not_found", sigKey: "model_not_found"},
+	{substr: "not supported", sigKey: "model_not_supported"},
+	{substr: "unknown model", sigKey: "model_not_found"},
+	{substr: "invalid model", sigKey: "model_not_found"},
+	// Permission / headless denial.
+	{substr: "denied_actions", sigKey: "permission_denied"},
+	{substr: "headless tool permission denied", sigKey: "permission_denied"},
+	// CLI usage / flag errors.
+	{substr: "unknown flag", sigKey: "cli_flag"},
+	{substr: "flag provided but not defined", sigKey: "cli_flag"},
+	{substr: "invalid argument", sigKey: "cli_flag"},
+	{substr: "unexpected argument", sigKey: "cli_flag"},
+	// Auth / credential errors.
+	{substr: "unauthorized", sigKey: "auth"},
+	{substr: "invalid api key", sigKey: "auth"},
+	{substr: "authentication failed", sigKey: "auth"},
+	{substr: "401", sigKey: "auth"},
+	{substr: "403 forbidden", sigKey: "auth"},
+}
+
+// transientPatterns lists common transient classes so recurring but distinct
+// error messages collapse to the same stable signature (used by the
+// repeat-failure loop guard in RecordClassifiedFailure).
+var transientPatterns = []failurePattern{
+	{substr: "timeout", sigKey: "timeout"},
+	{substr: "timed out", sigKey: "timeout"},
+	{substr: "rate limit", sigKey: "rate_limit"},
+	{substr: "rate_limit", sigKey: "rate_limit"},
+	{substr: "429", sigKey: "rate_limit"},
+}
+
+// ClassifyFailure inspects a failure's error message and captured output and
+// returns (kind, signature). Deterministic mistake patterns (bad model name,
+// permission denial, CLI flag misuse, bad credentials) return
+// "deterministic:<key>"; everything else returns "transient:<normalized error>".
+// Normalization is lowercase + whitespace-collapsed so signatures are stable
+// across runs with the same failure. The transient signature is derived from
+// the error message alone (output is too volatile to compare reliably);
+// deterministic matching scans both message and output.
+func ClassifyFailure(errMsg, output string) (kind string, signature string) {
+	combined := normalizeFailureText(errMsg + "\n" + output)
+
+	for _, p := range deterministicPatterns {
+		if strings.Contains(combined, p.substr) {
+			return FailureKindDeterministic, "deterministic:" + p.sigKey
+		}
+	}
+
+	// Transient: common classes collapse to stable keys; otherwise keep a short
+	// stable prefix of the normalized error.
+	for _, p := range transientPatterns {
+		if strings.Contains(combined, p.substr) {
+			return FailureKindTransient, "transient:" + p.sigKey
+		}
+	}
+	short := normalizeFailureText(errMsg)
+	if short == "" {
+		short = normalizeFailureText(output)
+	}
+	if len(short) > 80 {
+		short = short[:80]
+	}
+	return FailureKindTransient, "transient:" + short
+}
+
+// normalizeFailureText lowercases and collapses all whitespace runs to single
+// spaces, so repeated occurrences of the same failure produce equal text.
+func normalizeFailureText(s string) string {
+	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
+}
+
 type TargetState struct {
 	State               string `json:"state"`
 	ConsecutiveFailures int    `json:"consecutive_failures"`
 	OpenedAt            string `json:"opened_at,omitempty"`
 	LastError           string `json:"last_error,omitempty"`
+	LastErrorKind       string `json:"last_error_kind,omitempty"`
+	LastErrorSignature  string `json:"last_error_signature,omitempty"`
 	LastCheckedAt       string `json:"last_checked_at,omitempty"`
 }
 
@@ -286,6 +379,8 @@ func (s *CircuitStore) RecordSuccess(targetID string, now time.Time) {
 		ConsecutiveFailures: 0,
 		OpenedAt:            "",
 		LastError:           "",
+		LastErrorKind:       "",
+		LastErrorSignature:  "",
 		LastCheckedAt:       now.UTC().Format(time.RFC3339),
 	}
 }
@@ -294,6 +389,19 @@ func (s *CircuitStore) RecordSuccess(targetID string, now time.Time) {
 // If consecutive failures reach threshold, or the previous state was half_open,
 // the circuit transitions to open.
 func (s *CircuitStore) RecordFailure(targetID, errMsg string, threshold int, now time.Time) {
+	s.RecordClassifiedFailure(targetID, errMsg, FailureKindTransient, "", threshold, now)
+}
+
+// RecordClassifiedFailure records a classified failure for targetID. The circuit
+// trips to open immediately when any of the following holds:
+//  1. kind == FailureKindDeterministic — never retry a config/model/permission/
+//     flag/credential mistake; a cooldown probe cannot fix it either.
+//  2. A previous failure on this target carried the exact same non-empty
+//     signature — repeating an identical failure proves the retry loop adds
+//     nothing.
+//  3. The previous state was half_open, or consecutive failures reached
+//     threshold (classic availability circuit-breaker rule).
+func (s *CircuitStore) RecordClassifiedFailure(targetID, errMsg, kind, signature string, threshold int, now time.Time) {
 	if s.Targets == nil {
 		s.Targets = make(map[string]*TargetState)
 	}
@@ -306,11 +414,20 @@ func (s *CircuitStore) RecordFailure(targetID, errMsg string, threshold int, now
 		s.Targets[targetID] = st
 	}
 	prevState := st.State
+	prevSignature := st.LastErrorSignature
 	st.ConsecutiveFailures++
 	st.LastError = errMsg
+	st.LastErrorKind = kind
+	st.LastErrorSignature = signature
 	st.LastCheckedAt = now.UTC().Format(time.RFC3339)
 
-	if prevState == StateHalfOpen || st.ConsecutiveFailures >= threshold {
+	// Compare against the previous failure's signature captured BEFORE this
+	// write; prevSignature non-empty implies this is at least the 2nd
+	// consecutive failure since the last success.
+	trip := prevState == StateHalfOpen || st.ConsecutiveFailures >= threshold ||
+		kind == FailureKindDeterministic ||
+		(signature != "" && prevSignature != "" && signature == prevSignature)
+	if trip {
 		st.State = StateOpen
 		st.OpenedAt = now.UTC().Format(time.RFC3339)
 	} else if st.State == "" {

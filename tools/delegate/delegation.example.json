@@ -5,23 +5,37 @@
     "probe_timeout_seconds": 5
   },
   "roles": {
+    "planner": [
+      {
+        "harness": "agy",
+        "model": "carbon",
+        "mode": "plan",
+        "description": "Primary planner: deep, high-effort design and task decomposition; reads the codebase broadly before committing to a plan"
+      },
+      {
+        "harness": "codex",
+        "model": "terra",
+        "sandbox": "read-only",
+        "description": "Fast lightweight planner: quick structure-only overviews for small, well-understood refactors"
+      }
+    ],
     "implementer": [
       {
         "harness": "codex",
         "model": "terra",
         "sandbox": "workspace-write",
-        "description": "Primary code implementation"
+        "description": "Primary implementer: high-effort coding for multi-file changes, complex logic, and high-risk refactors"
       },
       {
         "harness": "omp",
         "model": "glm53-flash",
-        "description": "Fast fallback implementer"
+        "description": "Fast lightweight implementer: boilerplate, one-file fixes, and quick patches where speed matters"
       },
       {
         "harness": "claude",
         "model": "sonnet",
         "permission_mode": "acceptEdits",
-        "description": "Secondary fallback implementer"
+        "description": "Balanced implementer: dependable fallback for medium-complexity feature work and careful edits"
       }
     ],
     "reviewer": [
@@ -29,15 +43,15 @@
         "harness": "agy",
         "model": "carbon",
         "mode": "plan",
-        "description": "Code review specialist"
+        "description": "Read-only review specialist: deep, high-effort code review for risky or security-sensitive diffs"
       }
     ],
-    "researcher": [
+    "ops": [
       {
         "harness": "agy",
         "model": "flash",
         "mode": "plan",
-        "description": "Fast read-only codebase research"
+        "description": "Fast read-only ops agent: broad multi-file pattern searches, quick answers, and light operational queries"
       }
     ]
   }

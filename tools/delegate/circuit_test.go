@@ -177,6 +177,171 @@ func TestCircuitStorePersistenceIsolationAndReset(t *testing.T) {
 	}
 }
 
+func TestClassifyFailureDeterministicPatterns(t *testing.T) {
+	cases := []struct {
+		name    string
+		errMsg  string
+		output  string
+		wantSig string
+	}{
+		{"model not found", `Model not found: gemini-99`, "", "deterministic:model_not_found"},
+		{"unsupported model", `error: model "gpt-6" is not supported by this harness`, "", "deterministic:model_not_supported"},
+		{"unknown model", `unknown model foo`, "", "deterministic:model_not_found"},
+		{"invalid model", `Invalid model name "x/y"`, "", "deterministic:model_not_found"},
+		{"model_not_found snake", `error code: model_not_found`, "", "deterministic:model_not_found"},
+		{"denied_actions", ``, `{"status":"SUCCESS","response":"","denied_actions":[{"action":"command","display_name":"Bash"}]}`, "deterministic:permission_denied"},
+		{"headless denial", `headless tool permission denied (denied_actions)`, "", "deterministic:permission_denied"},
+		{"unknown flag", `error: unknown flag: --print-timeoutx`, "", "deterministic:cli_flag"},
+		{"flag not defined", `flag provided but not defined: -foo`, "", "deterministic:cli_flag"},
+		{"invalid argument", `invalid argument "abc" for "-x" flag`, "", "deterministic:cli_flag"},
+		{"unexpected argument", `unexpected argument xyz`, "", "deterministic:cli_flag"},
+		{"unauthorized", `HTTP 401 Unauthorized`, "", "deterministic:auth"},
+		{"invalid api key", `invalid api key provided`, "", "deterministic:auth"},
+		{"authentication failed", `authentication failed for provider`, "", "deterministic:auth"},
+		{"401 code", `exit status 401`, `{"error":{"code":401}}`, "deterministic:auth"},
+		{"403 forbidden", `403 Forbidden`, "", "deterministic:auth"},
+		{"pattern in output only", `exit 1`, `Error: MODEL NOT FOUND for "terra"`, "deterministic:model_not_found"},
+		{"case and whitespace normalized", "  MODEL\tNOT\tFOUND  ", "", "deterministic:model_not_found"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			kind, sig := ClassifyFailure(tc.errMsg, tc.output)
+			if kind != FailureKindDeterministic {
+				t.Fatalf("kind = %q, want %q", kind, FailureKindDeterministic)
+			}
+			if tc.wantSig != "" && sig != tc.wantSig {
+				t.Fatalf("signature = %q, want %q", sig, tc.wantSig)
+			}
+			if !strings.HasPrefix(sig, "deterministic:") {
+				t.Fatalf("signature %q lacks deterministic: prefix", sig)
+			}
+		})
+	}
+}
+
+func TestClassifyFailureTransient(t *testing.T) {
+	cases := []struct {
+		name    string
+		errMsg  string
+		output  string
+		wantSig string
+	}{
+		{"timeout", `command timed out after 600s`, "", "transient:timeout"},
+		{"rate limit", `HTTP 429 rate limit exceeded`, "", "transient:rate_limit"},
+		{"generic exit 1", `exit status 1`, `some build failure output`, "transient:exit status 1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			kind, sig := ClassifyFailure(tc.errMsg, tc.output)
+			if kind != FailureKindTransient {
+				t.Fatalf("kind = %q, want %q", kind, FailureKindTransient)
+			}
+			if sig != tc.wantSig {
+				t.Fatalf("signature = %q, want %q", sig, tc.wantSig)
+			}
+		})
+	}
+}
+
+func TestRecordClassifiedFailureDeterministicTripsImmediately(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	store := NewCircuitStore()
+
+	store.RecordClassifiedFailure("codex:terra", "model not found", FailureKindDeterministic, "deterministic:model_not_found", 3, now)
+
+	st := store.Targets["codex:terra"]
+	if st.State != StateOpen {
+		t.Fatalf("state = %q, want open on first deterministic failure", st.State)
+	}
+	if st.ConsecutiveFailures != 1 {
+		t.Fatalf("consecutive failures = %d, want 1", st.ConsecutiveFailures)
+	}
+	if st.LastErrorKind != FailureKindDeterministic || st.LastErrorSignature != "deterministic:model_not_found" {
+		t.Fatalf("last error kind/signature = %q/%q", st.LastErrorKind, st.LastErrorSignature)
+	}
+	if st.LastError != "model not found" {
+		t.Fatalf("last error = %q", st.LastError)
+	}
+}
+
+func TestRecordClassifiedFailureSameSignatureTripsImmediately(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	store := NewCircuitStore()
+
+	store.RecordClassifiedFailure("omp:glm53-flash", "boom alpha", FailureKindTransient, "transient:boom", 3, now)
+	if st := store.Targets["omp:glm53-flash"]; st.State != StateClosed {
+		t.Fatalf("after 1st distinct transient: state = %q, want closed", st.State)
+	}
+
+	store.RecordClassifiedFailure("omp:glm53-flash", "boom beta", FailureKindTransient, "transient:boom", 3, now)
+	st := store.Targets["omp:glm53-flash"]
+	if st.State != StateOpen {
+		t.Fatalf("state = %q, want open on repeated identical signature (threshold 3)", st.State)
+	}
+	if st.ConsecutiveFailures != 2 {
+		t.Fatalf("consecutive failures = %d, want 2", st.ConsecutiveFailures)
+	}
+	if st.LastErrorSignature != "transient:boom" {
+		t.Fatalf("last error signature = %q", st.LastErrorSignature)
+	}
+}
+
+func TestRecordClassifiedFailureDistinctSignaturesFollowThreshold(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	store := NewCircuitStore()
+
+	// threshold 2: one distinct transient failure must NOT trip.
+	store.RecordClassifiedFailure("omp:glm53-flash", "boom alpha", FailureKindTransient, "transient:boom_alpha", 2, now)
+	if st := store.Targets["omp:glm53-flash"]; st.State != StateClosed {
+		t.Fatalf("after 1st transient: state = %q, want closed", st.State)
+	}
+
+	// Different signature next: threshold rule applies, not the repeat rule.
+	store.RecordClassifiedFailure("omp:glm53-flash", "boom beta", FailureKindTransient, "transient:boom_beta", 2, now)
+	if st := store.Targets["omp:glm53-flash"]; st.State != StateOpen {
+		t.Fatalf("after 2nd distinct transient: state = %q, want open via threshold", st.State)
+	}
+
+	// RecordSuccess clears kind/signature.
+	store.RecordSuccess("omp:glm53-flash", now.Add(time.Minute))
+	st := store.Targets["omp:glm53-flash"]
+	if st.State != StateClosed || st.LastErrorKind != "" || st.LastErrorSignature != "" {
+		t.Fatalf("after success: %+v, want closed with empty kind/signature", st)
+	}
+}
+
+func TestRecordClassifiedFailureDistinctTransientsDoNotTripBelowThreshold(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	store := NewCircuitStore()
+
+	// Two distinct transient signatures with threshold 3: no trip; the third
+	// (also distinct) failure reaches threshold and trips.
+	store.RecordClassifiedFailure("codex:terra", "boom alpha", FailureKindTransient, "transient:alpha", 3, now)
+	store.RecordClassifiedFailure("codex:terra", "boom beta", FailureKindTransient, "transient:beta", 3, now)
+	if st := store.Targets["codex:terra"]; st.State != StateClosed {
+		t.Fatalf("after 2 distinct transients: state = %q, want closed", st.State)
+	}
+
+	store.RecordClassifiedFailure("codex:terra", "boom gamma", FailureKindTransient, "transient:gamma", 3, now)
+	if st := store.Targets["codex:terra"]; st.State != StateOpen {
+		t.Fatalf("after 3rd failure: state = %q, want open via threshold", st.State)
+	}
+}
+
+func TestRecordFailureBackwardCompatible(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	store := NewCircuitStore()
+
+	store.RecordFailure("codex:terra", "HTTP 503", 1, now)
+	st := store.Targets["codex:terra"]
+	if st.State != StateOpen || st.ConsecutiveFailures != 1 {
+		t.Fatalf("legacy RecordFailure: %+v", st)
+	}
+	if st.LastErrorKind != FailureKindTransient || st.LastErrorSignature != "" {
+		t.Fatalf("legacy RecordFailure kind/signature = %q/%q, want transient/empty", st.LastErrorKind, st.LastErrorSignature)
+	}
+}
+
 func TestCircuitStoreRefusesSymlink(t *testing.T) {
 	home := t.TempDir()
 	realDir := t.TempDir()
