@@ -52,12 +52,13 @@ type CircuitBreakerConfig struct {
 }
 
 type Candidate struct {
-	Harness        string `json:"harness"`
-	Model          string `json:"model"`
-	Mode           string `json:"mode,omitempty"`
-	Sandbox        string `json:"sandbox,omitempty"`
-	PermissionMode string `json:"permission_mode,omitempty"`
-	Description    string `json:"description,omitempty"`
+	Harness         string `json:"harness"`
+	Model           string `json:"model"`
+	Mode            string `json:"mode,omitempty"`
+	Sandbox         string `json:"sandbox,omitempty"`
+	PermissionMode  string `json:"permission_mode,omitempty"`
+	SkipPermissions bool   `json:"skip_permissions,omitempty"`
+	Description     string `json:"description,omitempty"`
 }
 
 func (c Candidate) TargetID() string {
@@ -251,6 +252,9 @@ func ValidateCandidate(c Candidate) error {
 	}
 	if c.PermissionMode != "" && !allowedClaudePermModes[c.PermissionMode] {
 		return fmt.Errorf("invalid permission_mode %q (allowed: plan, acceptEdits, default)", c.PermissionMode)
+	}
+	if c.SkipPermissions && c.Harness != "agy" {
+		return fmt.Errorf("skip_permissions is only supported for harness \"agy\"")
 	}
 	return nil
 }

@@ -126,15 +126,17 @@ func BuildCommand(ctx context.Context, c Candidate, role, handoff, cwd string, t
 			mode = defaultAgyMode(role)
 		}
 		prompt := fmt.Sprintf("Read %s and execute the task. Summarize files changed, verification results, and any blockers.", handoff)
-		cmd = exec.CommandContext(
-			ctx,
-			"agy",
+		args := []string{
 			"-p", prompt,
 			"--model", c.Model,
 			"--mode", mode,
 			"--output-format", "json",
 			"--print-timeout", fmt.Sprintf("%ds", timeoutSec),
-		)
+		}
+		if c.SkipPermissions {
+			args = append(args, "--dangerously-skip-permissions")
+		}
+		cmd = exec.CommandContext(ctx, "agy", args...)
 	case "codex":
 		sandbox := c.Sandbox
 		if sandbox == "" {

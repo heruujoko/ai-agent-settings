@@ -166,6 +166,51 @@ func TestBuildCommandAllHarnesses(t *testing.T) {
 	}
 }
 
+func TestBuildCommandAgySkipPermissions(t *testing.T) {
+	ctx := context.Background()
+
+	baseWant := []string{
+		"agy", "-p",
+		"Read /tmp/h.md and execute the task. Summarize files changed, verification results, and any blockers.",
+		"--model", "neon", "--mode", "plan", "--output-format", "json", "--print-timeout", "120s",
+	}
+
+	tests := []struct {
+		name     string
+		cand     Candidate
+		wantFlag bool
+	}{
+		{name: "skip_permissions true appends flag", cand: Candidate{Harness: "agy", Model: "neon", Mode: "plan", SkipPermissions: true}, wantFlag: true},
+		{name: "skip_permissions false omits flag", cand: Candidate{Harness: "agy", Model: "neon", Mode: "plan", SkipPermissions: false}, wantFlag: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd, err := BuildCommand(ctx, tc.cand, "planner", "/tmp/h.md", "/repo", 120)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantLen := len(baseWant)
+			if tc.wantFlag {
+				wantLen++
+			}
+			if len(cmd.Args) != wantLen {
+				t.Fatalf("args len = %d (%v), want %d (%v)", len(cmd.Args), cmd.Args, wantLen, baseWant)
+			}
+			for i, want := range baseWant {
+				if cmd.Args[i] != want {
+					t.Fatalf("arg[%d] = %q, want %q", i, cmd.Args[i], want)
+				}
+			}
+			if tc.wantFlag {
+				if last := cmd.Args[len(cmd.Args)-1]; last != "--dangerously-skip-permissions" {
+					t.Fatalf("last arg = %q, want --dangerously-skip-permissions", last)
+				}
+			}
+		})
+	}
+}
+
 func TestRunnerSuccessAndFailover(t *testing.T) {
 	home := t.TempDir()
 	binDir := t.TempDir()
