@@ -1,7 +1,6 @@
 ---
 name: code-executor
 description: "Executes code changes, refactors, and implements features following an approved plan. Use when: (1) implementing planned changes, (2) performing refactors, (3) writing new modules or functions, (4) applying fixes with clear specifications"
-model: 9router/defenders
 color: green
 ---
 
