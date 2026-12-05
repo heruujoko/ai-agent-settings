@@ -2,8 +2,10 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -126,6 +128,33 @@ func TestSymlinkRefusal(t *testing.T) {
 		}
 		if _, _, err := LoadConfig(home, "omp", map[string]string{}); !errors.Is(err, ErrSymlinkRefused) {
 			t.Fatalf("expected ErrSymlinkRefused, got %v", err)
+		}
+	})
+}
+
+func TestSkipPermissionsValidation(t *testing.T) {
+	t.Run("agy candidate accepts skip_permissions", func(t *testing.T) {
+		data := []byte(`{"roles":{"implementer":[{"harness":"agy","model":"neon","skip_permissions":true}]}}`)
+		cfg, err := ParseConfig(data)
+		if err != nil {
+			t.Fatalf("ParseConfig(agy skip_permissions) error: %v", err)
+		}
+		c := cfg.Roles["implementer"][0]
+		if !c.SkipPermissions {
+			t.Fatal("SkipPermissions = false, want true")
+		}
+	})
+
+	t.Run("non-agy candidate rejects skip_permissions", func(t *testing.T) {
+		for _, harness := range []string{"codex", "claude", "omp"} {
+			data := fmt.Sprintf(`{"roles":{"implementer":[{"harness":%q,"model":"m","skip_permissions":true}]}}`, harness)
+			_, err := ParseConfig([]byte(data))
+			if err == nil {
+				t.Fatalf("harness %q: expected skip_permissions rejection, got nil", harness)
+			}
+			if !strings.Contains(err.Error(), "skip_permissions is only supported for harness") {
+				t.Fatalf("harness %q: unexpected error: %v", harness, err)
+			}
 		}
 	})
 }
