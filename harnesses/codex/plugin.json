@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-stack",
+  "version": "1.0.0",
+  "description": "Agent-stack skills for reliable agent workflows."
+}

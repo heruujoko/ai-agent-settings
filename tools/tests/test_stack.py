@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -142,6 +143,7 @@ class TestStackBuild(unittest.TestCase):
             # codex bundle
             codex = dist / "codex"
             self.assertTrue((codex / "manifest.json").is_file())
+            self.assertEqual(json.loads((codex / "plugin.json").read_text())["name"], "agent-stack")
             self.assertTrue((codex / "skills" / "atomic-change" / "SKILL.md").is_file())
             self.assertTrue((codex / "agents" / "code-executor.md").is_file())
             self.assertTrue((codex / "AGENTS.md").is_file())
@@ -159,6 +161,123 @@ class TestStackBuild(unittest.TestCase):
                 self.assertTrue(bin_path.is_file(), f"missing binary in {bundle_name}")
                 self.assertFalse(bin_path.is_symlink(), f"binary must not be symlink in {bundle_name}")
                 self.assertTrue(os.access(bin_path, os.X_OK), f"binary not executable in {bundle_name}")
+
+
+class TestCodexPlugin(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("codex"), "Codex CLI not installed")
+    def test_native_plugin_lifecycle_and_legacy_migration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home, dist = root / "home", root / "dist"
+            home.mkdir()
+            build = run_stack("build", "--harness", "codex", "--out", str(dist))
+            self.assertEqual(build.returncode, 0, build.stderr)
+            skills = home / ".codex" / "skills"
+            skills.mkdir(parents=True)
+            shutil.copytree(dist / "codex" / "skills" / "atomic-change", skills / "atomic-change")
+            shutil.copytree(dist / "codex" / "skills" / "codework", skills / "codework")
+            (skills / "codework" / "SKILL.md").write_text("user modified")
+            (skills / ".agent-stack-manifest.json").write_text(json.dumps({"skills": ["atomic-change", "codework"]}))
+            unrelated = skills / "my-skill" / "SKILL.md"
+            unrelated.parent.mkdir()
+            unrelated.write_text("user data")
+            args = ("--harness", "codex", "--home", str(home))
+            for _ in range(2):
+                result = run_stack("install", *args, "--out", str(dist))
+                self.assertEqual(result.returncode, 0, result.stderr)
+            source = dist / "codex" / "skills" / "atomic-change" / "SKILL.md"
+            source.write_text("stale bundle must be rebuilt")
+            result = run_stack("install", *args, "--out", str(dist))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            cached = home / ".codex" / "plugins" / "cache" / "agent-stack-local" / "agent-stack" / "1.0.0" / "skills" / "atomic-change" / "SKILL.md"
+            self.assertEqual(cached.read_text(), (REPO_ROOT / "skills" / "atomic-change" / "SKILL.md").read_text())
+            self.assertFalse((skills / "atomic-change").exists())
+            self.assertEqual((skills / "codework" / "SKILL.md").read_text(), "user modified")
+            self.assertEqual(unrelated.read_text(), "user data")
+            env = dict(os.environ, CODEX_HOME=str(home / ".codex"))
+            result = subprocess.run(["codex", "plugin", "list", "--json"], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("agent-stack@agent-stack-local", [p["pluginId"] for p in json.loads(result.stdout)["installed"]])
+            # Exercise Codex's real same-version cache refresh independently of the
+            # installer, which intentionally rebuilds the bundle from repo sources.
+            staged = home / ".codex" / "agent-stack" / "marketplace" / "plugin" / "skills" / "atomic-change" / "SKILL.md"
+            staged.write_text(staged.read_text() + "\ncache refresh evidence\n")
+            refresh = subprocess.run(["codex", "plugin", "add", "agent-stack@agent-stack-local", "--json"], env=env, capture_output=True, text=True)
+            self.assertEqual(refresh.returncode, 0, refresh.stderr)
+            self.assertIn("cache refresh evidence", cached.read_text())
+            self.assertEqual(run_stack("status", *args).returncode, 0)
+            agent = home / ".codex" / "agents" / "code-executor.md"
+            agent.write_text("user modified agent")
+            binary = home / ".codex" / "agent-stack" / "bin" / "agent-stack-delegate"
+            binary.write_text("user modified binary")
+            result = run_stack("uninstall", *args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(agent.read_text(), "user modified agent")
+            self.assertEqual(binary.read_text(), "user modified binary")
+            self.assertEqual(unrelated.read_text(), "user data")
+            self.assertEqual((skills / "codework" / "SKILL.md").read_text(), "user modified")
+            result = subprocess.run(["codex", "plugin", "list", "--json"], env=env, capture_output=True, text=True)
+            self.assertNotIn("agent-stack@agent-stack-local", [p["pluginId"] for p in json.loads(result.stdout)["installed"]])
+
+    @unittest.skipUnless(shutil.which("codex"), "Codex CLI not installed")
+    def test_modified_marketplace_bundle_is_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home, dist = root / "home", root / "dist"
+            home.mkdir()
+            args = ("--harness", "codex", "--home", str(home), "--out", str(dist))
+            first = run_stack("install", *args)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            skill = home / ".codex" / "agent-stack" / "marketplace" / "plugin" / "skills" / "codework" / "SKILL.md"
+            skill.write_text("local edits")
+            second = run_stack("install", *args)
+            self.assertNotEqual(second.returncode, 0)
+            self.assertIn("untracked or modified", second.stderr)
+            self.assertEqual(skill.read_text(), "local edits")
+
+    @unittest.skipUnless(shutil.which("codex"), "Codex CLI not installed")
+    def test_legacy_agent_adopted_but_unowned_binary_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home, dist = root / "home", root / "dist"
+            home.mkdir()
+            build = run_stack("build", "--harness", "codex", "--out", str(dist))
+            self.assertEqual(build.returncode, 0, build.stderr)
+            agents = home / ".codex" / "agents"
+            agents.mkdir(parents=True)
+            shutil.copy2(dist / "codex" / "agents" / "code-executor.md", agents / "code-executor.md")
+            (agents / ".agent-stack-manifest.json").write_text(json.dumps({"name": "agent-stack", "files": ["code-executor.md"]}))
+            binary = home / ".codex" / "agent-stack" / "bin" / "agent-stack-delegate"
+            binary.parent.mkdir(parents=True)
+            shutil.copy2(dist / "codex" / "bin" / "agent-stack-delegate", binary)
+            result = run_stack("install", "--harness", "codex", "--home", str(home), "--out", str(dist))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("code-executor.md", json.loads((agents / ".agent-stack-manifest.json").read_text())["hashes"])
+            self.assertFalse(binary.with_name(binary.name + ".sha256").exists())
+            self.assertEqual(run_stack("uninstall", "--harness", "codex", "--home", str(home)).returncode, 0)
+            self.assertTrue(binary.exists())
+
+    @unittest.skipUnless(shutil.which("codex"), "Codex CLI not installed")
+    def test_identical_unowned_agent_and_binary_survive_uninstall(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home, dist = root / "home", root / "dist"
+            home.mkdir()
+            build = run_stack("build", "--harness", "codex", "--out", str(dist))
+            self.assertEqual(build.returncode, 0, build.stderr)
+            agent = home / ".codex" / "agents" / "code-executor.md"
+            agent.parent.mkdir(parents=True)
+            shutil.copy2(dist / "codex" / "agents" / "code-executor.md", agent)
+            binary = home / ".codex" / "agent-stack" / "bin" / "agent-stack-delegate"
+            binary.parent.mkdir(parents=True)
+            shutil.copy2(dist / "codex" / "bin" / "agent-stack-delegate", binary)
+            result = run_stack("install", "--harness", "codex", "--home", str(home), "--out", str(dist))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("code-executor.md", json.loads((agent.parent / ".agent-stack-manifest.json").read_text())["hashes"])
+            result = run_stack("uninstall", "--harness", "codex", "--home", str(home))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(agent.exists())
+            self.assertTrue(binary.exists())
 
 
 class TestStackInstallStatusUninstall(unittest.TestCase):
@@ -249,9 +368,10 @@ class TestStackInstallStatusUninstall(unittest.TestCase):
             self.assertEqual(find_symlinks(home), [])
             self.assertEqual(system_marker.read_text(encoding="utf-8"), "do-not-touch\n")
 
-            # Status after install should be 0
+            # Skipping plugin registration leaves the native Codex plugin missing.
             st_after = run_stack("status", "--home", str(home))
-            self.assertEqual(st_after.returncode, 0, msg=st_after.stderr + st_after.stdout)
+            self.assertNotEqual(st_after.returncode, 0)
+            self.assertIn("codex: missing", st_after.stdout)
 
             # Uninstall removes managed artifacts while preserving master files and .system/marker
             res_uninst = run_stack("uninstall", "--home", str(home), "--skip-plugin-cli")

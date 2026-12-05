@@ -34,13 +34,41 @@ user's explicit task override.
 
 ---
 
-## Step 0 — TRIAGE (You — Main). MANDATORY. DO THIS FIRST.
+## Before Step 0 — Understand the task (You — Main)
+
+Before routing, planning, or delegation, restate the user's goal and problem in your own
+words, then establish a working task contract with:
+
+- **Expected output and boundaries:** what will be delivered and what is out of scope.
+- **Acceptance criteria:** observable outcomes that demonstrate the goal is met.
+- **Definition of done:** applicable checks, review, delivery stopping point, and a
+  verification method and expected evidence for each acceptance criterion.
+- **Evidence, assumptions, and open questions:** distinguish confirmed facts from inference.
+
+Scale the contract to the task: a brief inline statement for a small change; record it in
+the design or plan for larger work. Do not mistake silence for approval. When intent is
+clear, state the understanding and proceed; when a material uncertainty remains, resolve
+it before decisions that depend on it.
+
+When understanding is incomplete, identify the uncertainty and investigate proportionately:
+read the current codebase and documentation, consult the wiki, search relevant nearby or
+related local projects, and research external facts when useful. Distinguish evidence from
+assumptions. Ask the user as a last resort when available evidence cannot establish their
+intent or a consequential choice; explain the evidence and ask a focused question. For an
+immaterial uncertainty, state a reasonable assumption and proceed. Research cannot substitute
+for the user's decision between materially different outcomes.
+
+Treat the contract as provisional as evidence emerges. Update it when findings change the
+understanding, surface material changes in scope or expected outcome to the user, and carry
+the current contract into the plan, handoff, review, and final report.
+
+## Step 0 — TRIAGE (You — Main). MANDATORY.
 
 Never enter the 8-step flow without triaging. Read enough code to know what the change
 actually touches, then write out — in your reply to the user, before any delegation:
 
 1. **Scope** — the files and functions the change touches.
-2. **Acceptance criteria** — the observable condition that means done. One or two lines.
+2. **Acceptance criteria** — the observable conditions in the task contract that mean done.
    ("POST /x returns 15 for initial 12 + load 3" — not "load handling is improved.")
 3. **Route** — which lane below, and why.
 
@@ -60,7 +88,8 @@ actually touches, then write out — in your reply to the user, before any deleg
 dispatch one `implementer` via the **Unified Delegation Protocol** below (cross-harness
 `agent-stack-delegate` first, native harness agent fallback if unavailable/failed).
 Main reviews the exact diff and reruns the check before reporting. No design doc, plan
-file, or full 8-step ceremony. Then stop.
+file, or full 8-step ceremony. Report each criterion as passed, failed, or unverified
+with evidence or reason, and disclose unmet definition-of-done checks. Then stop.
 
 Ambiguity about *requirements* justifies the full flow. Ambiguity about *implementation*
 does not — read the code.
@@ -101,7 +130,7 @@ Every delegated step in `codework` follows this exact order:
    `${TMPDIR:-/tmp}/delegate-handoff-<role>-<topic>-<ts>.md`:
    - **Reference `docs/plans/<plan>.md` by path** instead of duplicating it.
    - Include exact `git branch --show-current`, `git rev-parse HEAD`, and the mandatory `BLOCKED` mismatch stop.
-   - Include task slice, observable acceptance criteria, engineering lenses (`atomic-change`, `observability-by-design`), required verification command(s), and `"Leave all changes uncommitted; do not push or delegate further."`
+   - Include task slice, the current task contract and its verification methods (or a path to it), engineering lenses (`atomic-change`, `observability-by-design`), required verification command(s), and `"Leave all changes uncommitted; do not push or delegate further."`
    - Strip all secrets, tokens, cookies, and PII.
 4. Execute via `agent-stack-delegate run`:
    ```bash
@@ -139,6 +168,7 @@ State explicitly that you are falling back and why (e.g., `"delegation targets u
 ### Native Subagent Pre-Dispatch Gate (applies to every native fallback call)
 1. Capture `git branch --show-current` and `git rev-parse HEAD` immediately before dispatch; include both exact values and a mandatory mismatch stop in the prompt.
 2. Prompt starts with literal `[SUBAGENT TASK]`.
+   Include the current task contract and its verification methods, or a path to it.
 3. Shared checkout by default: omit `isolation` and `effort` in Claude (`hooks/agent-launch-guard.py`, installed by `./tools/stack install`, strictly denies both); use `Workspace: "inherit"` in `agy`.
 4. Never stop a newly launched agent without cause; wait for completion notifications instead of polling.
 
@@ -262,7 +292,8 @@ Only after Step 0 routes to **FULL FLOW**.
    **Verify:** ...
    ```
 3. Flag risks, out-of-scope items, and prerequisites.
-4. Save to `docs/plans/YYYY-MM-DD-<topic>-plan.md` and get user confirmation before executing.
+4. Include or reference the current task contract, mapping each acceptance criterion to its verification method and expected evidence.
+5. Save to `docs/plans/YYYY-MM-DD-<topic>-plan.md` and get user confirmation before executing.
 
 ---
 
@@ -287,6 +318,11 @@ Only after Step 0 routes to **FULL FLOW**.
 ### Step 6 — SELF REVIEW (Main owns decision; optional `--role reviewer`)
 
 **Goal:** Review the integrated diff against the design doc and acceptance criteria.
+
+Check each criterion against its required evidence and the definition of done. A passing
+test suite alone does not establish semantic goal satisfaction; record missing evidence.
+Failed or unverified criteria and unmet definition-of-done checks mean the task is not
+verified complete; report them explicitly rather than claiming completion.
 
 1. Check `agent-stack-delegate route --orchestrator <h> --role reviewer`.
    - If `"ok"`: write a lean read-only review handoff pointing to the diff scope + acceptance criteria and run `agent-stack-delegate run --role reviewer`, then triage its findings in main.
@@ -329,6 +365,8 @@ If there are no blockers → proceed to Step 7.
 
 1. Summarize what was done:
    - What was built & verified (tests run in main)
+   - For each acceptance criterion, report passed, failed, or unverified with the evidence
+     or reason; report any unmet definition-of-done checks and limitations
    - PR URL (if applicable)
    - Delegation summary: which `target_id` ran (or native fallback), whether `jev` selected it, and any circuit-breaker trips or failovers
    - Trade-offs, limitations, and follow-up items
