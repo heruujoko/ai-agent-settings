@@ -32,6 +32,8 @@ Strict per-orchestrator isolation applies: each orchestrator reads **only** its 
 
 ## Step 1: Check Routing (`route`)
 
+**Single-harness machine fast-path:** If only the current orchestrator harness is installed on the machine (no other harness CLIs in `PATH` and no explicit multi-model `delegation.json` configured), skip cross-harness delegation and always fall back directly to the current harness's native subagent. Re-check `status` / `route` once the user installs or informs you of another harness.
+
 Before dispatching, query the router for the desired role. Give `--task` a sharp complexity/scope hint (e.g., `"multi-file Go refactor with unit tests"` vs `"single-file boilerplate edit"`) so `jev` can match it against candidate descriptions with high confidence:
 
 ```bash

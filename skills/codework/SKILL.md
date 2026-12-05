@@ -86,6 +86,7 @@ Every delegated step in `codework` follows this exact order:
 
 ### 2. Primary Path — `agent-stack-delegate` (`jev` Routing)
 
+0. **Single-harness machine fast-path:** If this machine only has the current orchestrator harness installed (no other harness binaries present and no multi-model `delegation.json` configured for the role), skip `agent-stack-delegate` and go straight to **Section 4 (Native Harness Agent Fallback)**. Re-enable cross-harness routing once the user installs or informs you of another harness and updates `delegation.json`.
 1. Capture `git branch --show-current` and `git rev-parse HEAD` immediately before dispatch.
 2. Query `agent-stack-delegate route` with a sharp `--task` complexity/scope hint so `jev` can pick the best candidate:
    ```bash
