@@ -36,6 +36,26 @@ Strict per-orchestrator isolation applies: each orchestrator reads **only** its 
 
 Before dispatching, query the router for the desired role. Give `--task` a sharp complexity/scope hint (e.g., `"multi-file Go refactor with unit tests"` vs `"single-file boilerplate edit"`) so `jev` can match it against candidate descriptions with high confidence:
 
+For bounded, repeatable operations or verification skills with explicit steps and expected
+results, prefer a capable lightweight target configured and available for the role (for
+example Luna or Hydrogen, when actually configured and supported). Describe the task as
+scripted instruction-following in the routing hint. Selection is advisory: configured
+candidates and router decisions determine the result; do not claim a particular model was
+selected without checking the route/run output. Pin only a configured target when appropriate;
+`--target` bypasses routing and disables failover. Use a stronger target or main-thread
+judgment when the work requires interpreting ambiguous evidence, diagnosis, planning, or
+adapting the procedure.
+
+Complexity and operational risk are separate: a simple procedure can touch privileged
+credentials or shared staging data. Before dispatch, specify the authorized environment,
+exact allowed actions, fixture ownership, cleanup and evidence expected; never target
+production unless explicitly authorized. Do not expand permissions to make a cheaper target
+work or expose secrets in prompts, output, or logs. Stop the bounded procedure on unexpected
+results, perform any explicitly authorized safe cleanup, and return evidence to main for
+assessment and a safe next step. Main assesses the
+evidence against acceptance criteria; avoid repeating state-changing verification merely
+to confirm the delegate's summary.
+
 ```bash
 ~/.<harness-dir>/agent-stack/bin/agent-stack-delegate route \
   --orchestrator <agy|claude|codex|omp> \

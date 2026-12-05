@@ -113,6 +113,12 @@ Every delegated step in `codework` follows this exact order:
 | `ops` | Any step (lightweight subtasks) | Curl, data fetch, git queries/housekeeping, quick probes |
 | `researcher` | Step 2 (`RESEARCH`) | Read-only codebase investigation (falls back to `ops` or native `researcher`) |
 
+For bounded, scripted verification or operations with explicit steps and expected results,
+prefer a capable configured lightweight target when available, using the `delegate` skill's
+selection and risk guidance. Main retains the acceptance decision and evaluates returned
+evidence; unexpected results return to main for judgment rather than improvised execution.
+Low reasoning complexity does not imply low operational risk or justify broader permissions.
+
 ### 2. Primary Path — `agent-stack-delegate` (`jev` Routing)
 
 0. **Single-harness machine fast-path:** If this machine only has the current orchestrator harness installed (no other harness binaries present and no multi-model `delegation.json` configured for the role), skip `agent-stack-delegate` and go straight to **Section 4 (Native Harness Agent Fallback)**. Re-enable cross-harness routing once the user installs or informs you of another harness and updates `delegation.json`.
