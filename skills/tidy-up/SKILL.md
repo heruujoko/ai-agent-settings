@@ -5,71 +5,62 @@ description: "Use when the user asks to tidy up, clean up, or remove leftover br
 
 # Tidy Up
 
-Clean leftover git state after finished work. Nothing is cleaned until its work
-is verifiably done: **merged** or **MR/PR closed**. Everything else: ask the
-user — never decide for them, never delete to "find out later".
+Clean up artifacts of the finished work in the current task context. A tidy-up request
+authorizes removing its unused, finished worktrees and discarding uncommitted changes
+proven to have been created by this session. It does not authorize discarding unrelated
+or unknown work. Follow the active harness's sandbox and approval requirements for every
+operation; this skill does not override them.
 
-## Survey first, delete last
+## Survey and classify
 
-1. Inventory candidates, changing nothing:
-   ```bash
-   git branch -vv                 # local branches + tracking status
-   git stash list                 # stashes
-   git worktree list              # worktrees
-   git status --short             # uncommitted changes on current branch
-   git fetch --prune              # sync remote refs (origin/*: gone = deleted remotely)
-   ```
-2. Classify every branch into exactly one of:
-   - **Cleanable** — work verifiably merged or MR/PR closed (below).
-   - **Active** — current branch, ahead of its base, or referenced by a worktree.
-   - **Unclear** — anything else. Stop and ask the user; list why it is unclear.
+Inventory before deleting: `git branch -vv`, `git stash list`, `git worktree list`, and
+`git status --short` in the main checkout and each candidate worktree. Inspect staged,
+unstaged, untracked, and relevant ignored files as well as stash contents. Fetch and prune
+remote refs when appropriate. Do not use a name, timestamp, or location alone to infer
+ownership, completion, or lack of use.
 
-## Proving "merged" — do not trust one signal
+For each candidate, identify its relationship to the current task, completion, use, and
+ownership. Use session actions and recorded pre-work state to identify changes created by
+this session; use the diff and stash contents as supporting evidence. A clean status alone
+does not prove a worktree is unused: check known active agents, processes, or other users
+of it. A locked worktree or uncertain use is not safe to remove. Never remove the main
+checkout or a worktree in active use.
 
-`git branch --merged main` misses squash merges and rebase merges. Use at least
-one remote/MR check when no local merge commit exists:
+Treat a related branch or worktree as finished only when its work is verified merged into
+its intended base (including a remotely confirmed merged PR), or the user explicitly
+identifies its work as disposable. A closed PR without merge or a missing remote branch
+alone is not proof of completion. For squash/rebase merges, check the PR or `git cherry`;
+do not rely solely on `git branch --merged`.
 
-```bash
-gh pr list --state merged --head <branch>     # PR merged?
-gh pr list --state closed --head <branch>     # closed without merge → ask user
-git cherry main <branch>                      # '-' prefix = patch already in main (squash-safe)
-```
+Classify each item:
 
-A branch counts as cleanable when ANY holds:
-- fully merged into its base (`git branch --merged`), or
-- squash/rebase-merged: `git cherry` shows all commits as `-`, or
-- its MR/PR is merged on the remote (`gh`), or
-- remote branch is gone after `fetch --prune` and local is not ahead.
+- **Cleanable:** related to the current task, finished and unused, with every change to
+  discard proven session-created or explicitly authorized by the user.
+- **Preserve:** active or unrelated work, including unrelated branches and stashes.
+- **Unclear:** a relevant item's provenance, completion, use, or content is uncertain.
+  Preserve it and ask a focused question naming the item and uncertainty. Continue with
+  independent cleanable items.
 
-**MR closed without merge does NOT count as done by itself** — the work was
-rejected or abandoned. Ask the user whether to delete or keep it.
+## Clean up
 
-## Deletion rules
+Remove cleanable task worktrees without a separate per-worktree confirmation. Before
+removing a dirty worktree, verify ownership of every affected change, including ignored
+and untracked files; discard only proven session-created changes. If changes from this
+session and another source share a file, preserve the file unless the session changes
+can be safely separated and verified. Do not use a broad reset or clean command that
+could remove unknown work. If any remaining content is unrelated or uncertain, preserve
+the worktree and ask about it rather than removing it.
 
-- Delete only classified-cleanable branches: `git branch -d <branch>` (never
-  `-D` — a refused `-d` means git disagrees with your classification; stop and
-  investigate, do not force).
-- Stashes and worktrees: never remove without naming each one and getting
-  explicit user confirmation, even when they look abandoned.
-- After deletion, run `git fetch --prune` and show the user the final
-  `git branch -vv` state.
+Discard session-created uncommitted changes in the main checkout only when they are
+identified as disposable remnants of the completed task. Preserve unrelated or unknown
+changes and ask before discarding them. Do not discard a stash merely because it exists:
+confirm it belongs to this session and contains only disposable task work; otherwise
+preserve it and ask if relevant to the requested cleanup.
 
-## Common Mistakes
+Delete only related, finished local branches with `git branch -d`. If Git refuses, stop
+and investigate; never use `-D` without explicit authorization for that branch. Do not
+delete or prune other people's remote branches as a side effect of local cleanup.
 
-| Mistake | Why it hurts | Do instead |
-|---|---|---|
-| `-D` after `git branch -d` refuses | Deletes genuinely unmerged commits | Treat refusal as a classification error; re-verify |
-| Trusting `--merged` alone | Squash-merged branches look unmerged; unmerged-but-empty ones look merged | Cross-check with `git cherry` / `gh pr` |
-| Treating "closed MR" as "done" | Rejected work gets silently deleted | Ask the user |
-| Deleting stashes/worktrees unasked | Irrecoverable uncommitted work | List them and confirm each |
-| Silently keeping unclear branches | User asked to tidy; ambiguity hides leftover work | Ask, with reasons per branch |
-
-## Red Flags — STOP
-
-- You are about to run `git branch -D`, `git stash drop`, or `git worktree remove`
-  without an explicit user yes for that exact item.
-- You call a branch "safe to delete" based on its name (`feature-x-done`,
-  `temp`) rather than merge state.
-- You skip asking because "it's probably fine" or "the user said tidy up".
-
-**All of these mean: stop and ask the user.**
+Afterward, inspect `git status --short`, `git worktree list`, and `git branch -vv`; report
+what was removed, retained, and any unresolved items. A request to tidy does not justify
+guessing about unknown work or bypassing permission controls.
