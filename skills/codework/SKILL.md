@@ -129,9 +129,11 @@ Fall back to the current harness's native subagent **when and only when**:
 - `route` returns `status: "unavailable"` (all configured external targets missing or circuit-open), OR
 - `run` fails across all configured candidates with `dirty_workspace: false` and NOT `BLOCKED`.
 
-State explicitly that you are falling back and why (e.g., `"delegation targets unavailable; falling back to native subagent"`), then invoke your harness's native agent tool:
+State explicitly that you are falling back and why (e.g., `"delegation targets unavailable; falling back to native subagent"`), then adapt to **whichever harness you are currently running in** (never assume `agy` or any other harness is installed):
 - **In `agy`:** `invoke_subagent({ TypeName: "self" | "research" | "code-reviewer", Model: "inherit", Workspace: "inherit", Prompt: "[SUBAGENT TASK]\n\n..." })`
 - **In `claude`:** `Agent({ subagent_type: "code-executor" | "researcher" | "code-reviewer", prompt: "[SUBAGENT TASK]\n\n..." })` (omit `isolation` and `effort`).
+- **In `codex`:** native Codex subagent (`spawn_agent` / subagent tool with shared checkout and `[SUBAGENT TASK]` prefix); if the current Codex session has no native subagent tool available, escalate to the user before editing in main.
+- **In `omp`:** native OMP subagent (`task` tool with `[SUBAGENT TASK]` prefix); if unavailable in the current session, escalate to the user before editing in main.
 
 ### Native Subagent Pre-Dispatch Gate (applies to every native fallback call)
 1. Capture `git branch --show-current` and `git rev-parse HEAD` immediately before dispatch; include both exact values and a mandatory mismatch stop in the prompt.
@@ -276,7 +278,7 @@ Only after Step 0 routes to **FULL FLOW**.
      - Leave changes uncommitted; report changed files, test output, and blockers
    - Run `agent-stack-delegate run --orchestrator <h> --role implementer --handoff <path> --task "<complexity hint + summary>" --cwd "$(pwd)"`.
    - Record which `target_id` succeeded (for sticky `--target` use in Step 6 if needed).
-   - If unconfigured, unavailable, or all external candidates fail cleanly (`dirty_workspace: false`, not `BLOCKED`), fall back to the harness's native coding subagent (`invoke_subagent` in `agy`, `Agent({ subagent_type: "code-executor" })` in `claude`) using the Pre-Dispatch Gate.
+   - If unconfigured, unavailable, or all external candidates fail cleanly (`dirty_workspace: false`, not `BLOCKED`), fall back to the **current harness's** native coding subagent (per Section 4 above — `invoke_subagent` in `agy`, `Agent` in `claude`, native subagent in `codex`/`omp`) using the Pre-Dispatch Gate.
 2. Verify `git status`, `git diff`, and re-run the test suite yourself in main.
 
 ---
@@ -348,12 +350,12 @@ If there are no blockers → proceed to Step 7.
 
 | Step | Who | Primary (`agent-stack-delegate`) | Native Fallback | Output |
 |---|---|---|---|---|
-| 0. Triage | **main** | `--role ops` / `--role implementer` | native subagent | Scope + acceptance criteria + route |
+| 0. Triage | **main** | `--role ops` / `--role implementer` | current harness native subagent | Scope + acceptance criteria + route |
 | 1. Brainstorm | **main** | — | — | Design doc in `docs/plans/` |
-| 2. Research | delegate | `--role researcher` (or `ops`) | `research` / `researcher` | Research findings |
+| 2. Research | delegate | `--role researcher` (or `ops`) | current harness native researcher | Research findings |
 | 3. Design Doc | **main** | optional `--role planner` | — | Approved system design |
 | 4. Plan | **main** | optional `--role planner` | — | Implementation plan in `docs/plans/` |
-| 5. Execute | delegate | `--role implementer` (`jev` → failover) | `self` / `code-executor` | Uncommitted code + test output |
+| 5. Execute | delegate | `--role implementer` (`jev` → failover) | current harness native coder | Uncommitted code + test output |
 | 6. Self Review | **main** + delegate | `--role reviewer` (main owns decision) | main `code-reviewer` | Blockers or approval, tests re-run |
 | 7. Git Actions | **main** | optional `--role ops` for queries | — | Commits / PR created |
 | 8. Follow-up | **main** | — | — | Summary + delegation telemetry + wiki |

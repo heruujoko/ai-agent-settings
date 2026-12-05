@@ -5,7 +5,7 @@ description: Route and execute cross-harness delegation across agy, claude, omp,
 
 # Cross-Harness Delegation (`agent-stack-delegate`)
 
-Use this skill whenever an orchestrator harness (`agy`, `claude`, `omp`, or `codex`) delegates a role (`planner`, `implementer`, `reviewer`, `ops`, or `researcher`) across harnesses or models—for example, `agy` (Neon) delegating implementation to `agy:gemini-4-hydrogen-high` or `omp:commandcode/z-ai/glm-5.3-flash`, code review to `agy:gemini-pro-orchestrator-argon` / `agy:gemini-4-carbon-high`, or lightweight ops to `codex:gpt-6-luna`.
+Use this skill whenever an orchestrator harness (`agy`, `claude`, `omp`, or `codex`) delegates a role (`planner`, `implementer`, `reviewer`, `ops`, or `researcher`) across any installed harnesses or models—each orchestrator only depends on its own binary/config and whatever targets the user configured in `delegation.json` (never assuming `agy`, `claude`, `codex`, or `omp` is installed unless configured).
 
 ## Compiled Binary Path (Zero Runtime Toolchain Dependency)
 
@@ -35,8 +35,8 @@ Strict per-orchestrator isolation applies: each orchestrator reads **only** its 
 Before dispatching, query the router for the desired role. Give `--task` a sharp complexity/scope hint (e.g., `"multi-file Go refactor with unit tests"` vs `"single-file boilerplate edit"`) so `jev` can match it against candidate descriptions with high confidence:
 
 ```bash
-~/.gemini/agent-stack/bin/agent-stack-delegate route \
-  --orchestrator agy \
+~/.<harness-dir>/agent-stack/bin/agent-stack-delegate route \
+  --orchestrator <agy|claude|codex|omp> \
   --role implementer \
   --task "Multi-file Go implementation with unit tests: add feature X" \
   --cwd "$(pwd)"
@@ -47,8 +47,8 @@ Interpret the JSON response and exit code:
 | Exit code | `status` | Meaning & Next Action |
 |---|---|---|
 | `0` | `"ok"` | Selected `{harness, model}` via `jev` (when ≥2 healthy candidates), `single` (fast path), or `fallback` (first healthy candidate when `jev` is unavailable or low-confidence). Proceed to Step 2. |
-| `0` | `"unconfigured"` | No `delegation.json` or no candidates configured for `--role`. Fall back cleanly to the current harness's native subagent (`invoke_subagent` in `agy`, `Agent` in `claude`) or main-thread execution. |
-| `2` | `"unavailable"` | Role IS configured, but all candidates are unavailable (missing CLI binary or open circuit breaker). Report the `excluded` reasons; fall back to the current harness's native subagent if the workspace is clean, or alert the user if a specific external target was required. |
+| `0` | `"unconfigured"` | No `delegation.json` or no candidates configured for `--role`. Fall back cleanly to the **current harness's** native subagent mechanism (`invoke_subagent` in `agy`, `Agent` in `claude`, native subagent in `codex`/`omp`, or main-thread execution when no native subagent exists). |
+| `2` | `"unavailable"` | Role IS configured, but all candidates are unavailable (missing CLI binary or open circuit breaker). Report the `excluded` reasons; fall back to the **current harness's** native subagent if the workspace is clean, or alert the user if a specific external target was required. |
 
 ## Step 2: Prepare Lean Portable Handoff & Run (`run`)
 
@@ -62,8 +62,8 @@ Write a lean portable handoff file outside the repository (`${TMPDIR:-/tmp}/dele
 Then execute via `agent-stack-delegate run`:
 
 ```bash
-~/.gemini/agent-stack/bin/agent-stack-delegate run \
-  --orchestrator agy \
+~/.<harness-dir>/agent-stack/bin/agent-stack-delegate run \
+  --orchestrator <agy|claude|codex|omp> \
   --role implementer \
   --handoff /tmp/delegate-handoff-implementer-example.md \
   --task "Multi-file Go implementation with unit tests: add feature X" \
@@ -72,13 +72,13 @@ Then execute via `agent-stack-delegate run`:
 ```
 
 ### Pinning a Specific Target (`--target`)
-To stay sticky on the same implementer during a review-fix loop (or test a specific configured candidate), pass `--target <harness:model>`:
+To stay sticky on the same implementer during a review-fix loop (or test a specific configured candidate), pass `--target <harness>:<model>`:
 
 ```bash
-~/.gemini/agent-stack/bin/agent-stack-delegate run \
-  --orchestrator agy \
+~/.<harness-dir>/agent-stack/bin/agent-stack-delegate run \
+  --orchestrator <agy|claude|codex|omp> \
   --role implementer \
-  --target omp:commandcode/z-ai/glm-5.3-flash \
+  --target <harness>:<model> \
   --handoff /tmp/delegate-handoff-fix.md \
   --cwd "$(pwd)" \
   --timeout 180
@@ -98,7 +98,7 @@ What `run` handles automatically:
   - `transient` failures (timeout, rate limit, crash) follow `failure_threshold` before tripping and cool down to `half_open` after `cooldown_seconds`.
 - **Failover & fallback safety:**
   - On failure with an **unchanged** workspace (`dirty_workspace: false`), `run` automatically fails over to the next distinct healthy candidate.
-  - If all configured targets fail with `dirty_workspace: false` (and not `BLOCKED`), the orchestrator may fall back to its **native harness subagent** (`invoke_subagent` in `agy`, `Agent` in `claude`) and report the fallback + failure reasons.
+  - If all configured targets fail with `dirty_workspace: false` (and not `BLOCKED`), the orchestrator adapts to its current environment and falls back to **its own harness's native subagent** (`invoke_subagent` in `agy`, `Agent` in `claude`, native subagent in `codex`/`omp`), reporting the fallback + failure reasons. Never assume another harness (such as `agy`) is installed.
   - If a write-enabled attempt fails *after* modifying files or moving `HEAD`, `run` refuses automatic failover (`dirty_workspace: true`). Inspect `git diff` in main before retrying or rolling back.
   - **`BLOCKED` safety (exit code `3`):** Checkout/branch mismatch does **not** trip the circuit breaker, does **not** fail over, and must **not** fall back to a native subagent—stop and escalate to the user.
 
@@ -113,11 +113,11 @@ Never trust a delegate's summary or exit code blindly:
 
 ```bash
 # Inspect configured roles, CLI availability, and circuit states
-~/.gemini/agent-stack/bin/agent-stack-delegate status --orchestrator agy
+~/.<harness-dir>/agent-stack/bin/agent-stack-delegate status --orchestrator <agy|claude|codex|omp>
 
 # Reset a single target or all targets after fixing an outage or config mistake
-~/.gemini/agent-stack/bin/agent-stack-delegate reset --orchestrator agy --target agy:gemini-4-hydrogen-high
-~/.gemini/agent-stack/bin/agent-stack-delegate reset --orchestrator agy
+~/.<harness-dir>/agent-stack/bin/agent-stack-delegate reset --orchestrator <agy|claude|codex|omp> --target <harness>:<model>
+~/.<harness-dir>/agent-stack/bin/agent-stack-delegate reset --orchestrator <agy|claude|codex|omp>
 ```
 
 See `tools/delegate/delegation.example.json` for a complete 4-role `delegation.json` template.
