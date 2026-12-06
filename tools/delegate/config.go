@@ -54,6 +54,7 @@ type CircuitBreakerConfig struct {
 type Candidate struct {
 	Harness         string `json:"harness"`
 	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 	Mode            string `json:"mode,omitempty"`
 	Sandbox         string `json:"sandbox,omitempty"`
 	PermissionMode  string `json:"permission_mode,omitempty"`
@@ -243,6 +244,16 @@ func ValidateCandidate(c Candidate) error {
 	}
 	if strings.TrimSpace(c.Model) == "" {
 		return errors.New("model must not be empty")
+	}
+	if c.ReasoningEffort != "" {
+		if c.Harness != "codex" {
+			return errors.New("reasoning_effort is only supported for harness \"codex\"")
+		}
+		switch c.ReasoningEffort {
+		case "low", "medium", "high", "xhigh", "max", "ultra":
+		default:
+			return fmt.Errorf("invalid reasoning_effort %q", c.ReasoningEffort)
+		}
 	}
 	if c.Mode != "" && !allowedAgyModes[c.Mode] {
 		return fmt.Errorf("invalid mode %q (allowed: plan, accept-edits, auto)", c.Mode)

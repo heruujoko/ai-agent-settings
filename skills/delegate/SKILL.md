@@ -20,6 +20,11 @@ Always invoke the compiled binary installed for the **current orchestrator harne
 
 Strict per-orchestrator isolation applies: each orchestrator reads **only** its own `~/.<harness-dir>/agent-stack/{delegation.json,circuit-breaker.json}` and never obeys another harness's config even if present on disk.
 
+Codex candidates may set `"reasoning_effort": "medium"` (or `low`, `high`,
+`xhigh`, `max`, `ultra`); the runner forwards it as `model_reasoning_effort`.
+Choose an effort supported by the actual model. Other harnesses reject this field;
+for AGY, use the provider's supported model identifier, such as its medium/high variant.
+
 ## Standard Role Conventions
 
 | Role | Default Access | Typical Use |
@@ -74,6 +79,37 @@ Interpret the JSON response and exit code:
 
 ## Step 2: Prepare Lean Portable Handoff & Run (`run`)
 
+Save the complete successful `route` JSON to a local selection file. `delegation.json`
+and that selection remain authoritative; do not choose a new model or reroute silently.
+If the chosen harness equals the orchestrator, prefer the host's native subagent only if
+the **active tool schema and host policy** demonstrably support the exact selected model and
+configured `reasoning_effort` (when set),
+shared checkout, permissions and required role. Inherited model is sufficient only when
+it is known to equal the selection. Never claim model equivalence from a prompt. If any
+capability is unknown or unavailable, run the selection through the binary instead.
+
+For an eligible native call, prepare the same checkout-verified handoff, then invoke
+`native-begin --orchestrator <harness> --role <role> --handoff <path> --selection
+<route-json> --cwd <checkout>` before dispatch. Only dispatch after it succeeds. Pass
+the exact model through the actual host tool schema, preserve its permissions and shared
+checkout, and follow the native pre-dispatch gate in `codework`. After the host returns,
+invoke `native-finish --handoff <path> --outcome <success|failed|blocked>` and inspect
+`<handoff>.native.json`. For a failed attempt, invoke `run --resume-native --handoff
+<path> --orchestrator <harness> --role <role> --cwd <checkout>` to continue once with
+an untried healthy configured candidate. The runner verifies a full checkout-content and
+index digest both at finish and before continuation; changed or unreadable state refuses
+continuation. `BLOCKED`, interrupted and unfinished attempts never fail over. A durable
+reservation prevents replay; investigate interrupted or ineligible attempts yourself.
+For a failure, pass `--diagnostic` only when the host's actual result establishes one of
+`timeout`, `rate_limit`, `auth`, `permission_denied`, `model_not_found`,
+`model_not_supported`, or `cli_flag`. The category updates the circuit without recording
+raw output or secrets. An unknown failure records an unsigned failure and cannot continue.
+
+For cross-harness or ineligible native calls, pass `--selection <route-json>` to `run`.
+It validates the candidate against current configuration and uses it for the first attempt;
+its existing bounded failover remains available after a clean failure. A changed or
+unavailable selection stops instead of silently choosing a different first candidate.
+
 Write a lean portable handoff file outside the repository (`${TMPDIR:-/tmp}/delegate-handoff-<role>-<topic>-<timestamp>.md`) containing:
 - Goal and observable acceptance criteria.
 - Workspace path, exact `git branch --show-current`, and `git rev-parse HEAD` (with mandatory `BLOCKED` mismatch stop).
@@ -88,6 +124,7 @@ Then execute via `agent-stack-delegate run`:
   --orchestrator <agy|claude|codex|omp> \
   --role implementer \
   --handoff /tmp/delegate-handoff-implementer-example.md \
+  --selection /tmp/delegate-selection-example.json \
   --task "Multi-file Go implementation with unit tests: add feature X" \
   --cwd "$(pwd)" \
   --timeout 300
@@ -106,6 +143,7 @@ To stay sticky on the same implementer during a review-fix loop (or test a speci
   --timeout 180
 ```
 `--target` bypasses `jev`, runs only that configured candidate (`source: "pinned"`), and disables failover to other candidates. If the target is unavailable or its circuit is open, `run` exits `2` (`unavailable`) without executing anything.
+`--target` and `--selection` are mutually exclusive; omit `--selection` for a sticky pinned run.
 
 ## Failure Check, Loop Guard & Mistake-Proof Circuit Breaker
 

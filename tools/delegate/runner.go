@@ -54,6 +54,8 @@ type RunOptions struct {
 	Handoff      string
 	Task         string
 	Target       string
+	Selection    string
+	ResumeNative bool
 	Cwd          string
 	Home         string
 	TimeoutSec   int
@@ -143,15 +145,12 @@ func BuildCommand(ctx context.Context, c Candidate, role, handoff, cwd string, t
 			sandbox = defaultCodexSandbox(role)
 		}
 		prompt := fmt.Sprintf("Read %s and execute the task. Report changed files, verification results, and blockers.", handoff)
-		cmd = exec.CommandContext(
-			ctx,
-			"codex",
-			"exec",
-			"--model", c.Model,
-			"--json",
-			"--sandbox", sandbox,
-			prompt,
-		)
+		args := []string{"exec", "--model", c.Model, "--json", "--sandbox", sandbox}
+		if c.ReasoningEffort != "" {
+			args = append(args, "-c", "model_reasoning_effort="+c.ReasoningEffort)
+		}
+		args = append(args, prompt)
+		cmd = exec.CommandContext(ctx, "codex", args...)
 	case "claude":
 		permMode := c.PermissionMode
 		if permMode == "" {
@@ -349,6 +348,22 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 	if strings.TrimSpace(opts.Handoff) == "" {
 		return RunResult{}, errors.New("--handoff is required")
 	}
+	unlock, err := lockHandoff(opts.Handoff)
+	if err != nil {
+		return RunResult{}, err
+	}
+	defer unlock()
+	if _, err := os.Lstat(nativePath(opts.Handoff)); err == nil && !opts.ResumeNative {
+		return RunResult{}, errors.New("native attempt already reserved for handoff; automatic replay is forbidden")
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return RunResult{}, fmt.Errorf("check native attempt: %w", err)
+	}
+	if opts.ResumeNative && (opts.Target != "" || opts.Selection != "") {
+		return RunResult{}, errors.New("--resume-native cannot be combined with --target or --selection")
+	}
+	if opts.Target != "" && opts.Selection != "" {
+		return RunResult{}, errors.New("--selection and --target are mutually exclusive")
+	}
 	cwd := opts.Cwd
 	if strings.TrimSpace(cwd) == "" {
 		var err error
@@ -426,8 +441,54 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 			Excluded: excluded,
 		}, nil
 	}
+	if opts.ResumeNative {
+		if maxFailovers == 0 {
+			return RunResult{Status: "unavailable", Source: "native-continuation", Reason: "native attempt exhausted failover budget"}, nil
+		}
+		previous, err := consumeNativeContinuation(opts.Handoff, opts.Orchestrator, opts.Role, cwd, opts.Home)
+		if err != nil {
+			return RunResult{}, err
+		}
+		remaining := healthy[:0]
+		for _, h := range healthy {
+			if h.TargetID != previous {
+				remaining = append(remaining, h)
+			}
+		}
+		healthy = remaining
+		if len(healthy) == 0 {
+			return RunResult{Status: "unavailable", Source: "native-continuation", Reason: "no untried healthy candidates", Excluded: excluded}, nil
+		}
+		// Moving from the native attempt to the next candidate consumes one
+		// failover from the same bounded budget as subprocess attempts.
+		maxFailovers--
+	}
 
 	statusFile := statusFilePath(opts.Handoff)
+	var first *HealthyCandidate
+	if opts.Selection != "" {
+		data, err := os.ReadFile(opts.Selection)
+		if err != nil {
+			return RunResult{}, fmt.Errorf("read selection: %w", err)
+		}
+		var route RouteOutput
+		if err := json.Unmarshal(data, &route); err != nil {
+			return RunResult{}, fmt.Errorf("invalid selection: %w", err)
+		}
+		if route.Status != "ok" || route.Selected == nil || route.Orchestrator != opts.Orchestrator || route.Role != opts.Role || route.TargetID != route.Selected.TargetID() {
+			return RunResult{}, errors.New("selection does not match orchestrator, role, or candidate")
+		}
+		for _, h := range healthy {
+			if h.TargetID == route.TargetID && h.Candidate == *route.Selected {
+				copy := h
+				first = &copy
+				break
+			}
+		}
+		if first == nil {
+			return RunResult{Status: "unavailable", Source: "selection", Reason: "selected candidate changed or is unavailable", Excluded: excluded}, nil
+		}
+	}
 	// Optional target pin: --target restricts execution to one configured healthy
 	// candidate with no failover to the role's other candidates.
 	pinnedSource := ""
@@ -458,7 +519,13 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 	triedTargets := map[string]bool{}
 
 	for len(remaining) > 0 {
-		sel := SelectTarget(ctx, opts.Orchestrator, opts.Role, opts.Task, cwd, remaining, env, opts.HTTPClient)
+		var sel SelectResult
+		if first != nil {
+			sel = SelectResult{Selected: *first, Source: "selection", Reason: "previously selected candidate"}
+			first = nil
+		} else {
+			sel = SelectTarget(ctx, opts.Orchestrator, opts.Role, opts.Task, cwd, remaining, env, opts.HTTPClient)
+		}
 		chosen := sel.Selected
 		if chosen.TargetID == "" {
 			break

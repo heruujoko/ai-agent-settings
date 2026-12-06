@@ -292,6 +292,51 @@ func TestRunnerSuccessAndFailover(t *testing.T) {
 	}
 }
 
+func TestRunnerUsesRouteSelectionFirstAndStillFailsOver(t *testing.T) {
+	home, binDir, workDir := t.TempDir(), t.TempDir(), t.TempDir()
+	handoff := filepath.Join(t.TempDir(), "handoff.md")
+	if err := os.WriteFile(handoff, []byte("task"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	writeFakeCLI(t, binDir, "codex", `echo 'success'; exit 0`)
+	writeFakeCLI(t, binDir, "omp", `echo 'error' >&2; exit 1`)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	setupDelegationConfig(t, home, "agy", `{"roles":{"implementer":[{"harness":"codex","model":"terra"},{"harness":"omp","model":"flash"}]}}`)
+	selected := Candidate{Harness: "omp", Model: "flash"}
+	route := RouteOutput{Status: "ok", Orchestrator: "agy", Role: "implementer", TargetID: selected.TargetID(), Selected: &selected}
+	data, _ := json.Marshal(route)
+	selection := filepath.Join(t.TempDir(), "route.json")
+	if err := os.WriteFile(selection, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(context.Background(), RunOptions{Orchestrator: "agy", Role: "implementer", Handoff: handoff, Selection: selection, Cwd: workDir, Home: home, TimeoutSec: 30, MaxFailovers: 2, Env: testEnv()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "success" || len(res.Attempts) != 2 || res.Attempts[0].TargetID != "omp:flash" || res.Attempts[1].TargetID != "codex:terra" {
+		t.Fatalf("unexpected attempts: %+v", res)
+	}
+	selected.Description = "changed after routing"
+	route.Selected = &selected
+	data, _ = json.Marshal(route)
+	if err := os.WriteFile(selection, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	res, err = Run(context.Background(), RunOptions{Orchestrator: "agy", Role: "implementer", Handoff: handoff, Selection: selection, Cwd: workDir, Home: home, Env: testEnv()})
+	if err != nil || res.Status != "unavailable" {
+		t.Fatalf("changed candidate accepted: %+v %v", res, err)
+	}
+	route.Role = "reviewer"
+	data, _ = json.Marshal(route)
+	if err := os.WriteFile(selection, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Run(context.Background(), RunOptions{Orchestrator: "agy", Role: "implementer", Handoff: handoff, Selection: selection, Cwd: workDir, Home: home, Env: testEnv()})
+	if err == nil {
+		t.Fatal("selection from a different role accepted")
+	}
+}
+
 func TestRunnerBlockedDoesNotFailoverOrTripCircuit(t *testing.T) {
 	home := t.TempDir()
 	binDir := t.TempDir()

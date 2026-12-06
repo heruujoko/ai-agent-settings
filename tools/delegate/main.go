@@ -15,6 +15,8 @@ import (
 )
 
 type RouteOutput struct {
+	Orchestrator      string              `json:"orchestrator,omitempty"`
+	Role              string              `json:"role,omitempty"`
 	Status            string              `json:"status"` // "ok" | "unconfigured" | "unavailable"
 	Selected          *Candidate          `json:"selected,omitempty"`
 	TargetID          string              `json:"target_id,omitempty"`
@@ -61,7 +63,9 @@ func printUsage(w io.Writer) {
 
 Usage:
   agent-stack-delegate route  --orchestrator <agy|claude|codex|omp> --role <role> [--task <summary>] [--cwd <dir>] [--home <dir>] [--probe]
-  agent-stack-delegate run    --orchestrator <agy|claude|codex|omp> --role <role> --handoff <path> [--task <summary>] [--cwd <dir>] [--timeout <sec>] [--max-failovers <n>] [--home <dir>] [--probe]
+  agent-stack-delegate run    --orchestrator <agy|claude|codex|omp> --role <role> --handoff <path> [--selection <route-json>] [--task <summary>] [--cwd <dir>] [--timeout <sec>] [--max-failovers <n>] [--home <dir>] [--probe]
+  agent-stack-delegate native-begin --orchestrator <harness> --role <role> --handoff <path> --selection <route-json> --cwd <dir>
+  agent-stack-delegate native-finish --handoff <path> --outcome <success|failed|blocked>
   agent-stack-delegate status --orchestrator <agy|claude|codex|omp> [--home <dir>]
   agent-stack-delegate reset  --orchestrator <agy|claude|codex|omp> [--target <harness:model>] [--home <dir>]`)
 }
@@ -80,6 +84,10 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		return cmdRoute(rest, stdout, stderr)
 	case "run":
 		return cmdRun(rest, stdout, stderr)
+	case "native-begin":
+		return cmdNativeBegin(rest, stdout, stderr)
+	case "native-finish":
+		return cmdNativeFinish(rest, stdout, stderr)
 	case "status":
 		return cmdStatus(rest, stdout, stderr)
 	case "reset":
@@ -176,6 +184,8 @@ func cmdRoute(args []string, stdout, stderr io.Writer) int {
 	selectedCopy := sel.Selected.Candidate
 	printJSON(stdout, RouteOutput{
 		Status:            "ok",
+		Orchestrator:      *orchestrator,
+		Role:              *role,
 		Selected:          &selectedCopy,
 		TargetID:          sel.Selected.TargetID,
 		Source:            sel.Source,
@@ -195,6 +205,8 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	handoff := fs.String("handoff", "", "path to handoff markdown file")
 	task := fs.String("task", "", "short task summary for jev routing")
 	target := fs.String("target", "", "pin a specific configured target_id (harness:model), bypassing jev")
+	selection := fs.String("selection", "", "path to successful route JSON; use its exact candidate for the first attempt")
+	resumeNative := fs.Bool("resume-native", false, "continue once after a verified clean native failure")
 	cwd := fs.String("cwd", "", "working directory")
 	timeout := fs.Int("timeout", DefaultRunTimeoutSec, "per-attempt timeout in seconds")
 	maxFailovers := fs.Int("max-failovers", DefaultMaxFailovers, "maximum automatic failovers")
@@ -211,6 +223,8 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		Handoff:      *handoff,
 		Task:         *task,
 		Target:       *target,
+		Selection:    *selection,
+		ResumeNative: *resumeNative,
 		Cwd:          *cwd,
 		Home:         *home,
 		TimeoutSec:   *timeout,
