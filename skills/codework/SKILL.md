@@ -138,17 +138,21 @@ Low reasoning complexity does not imply low operational risk or justify broader 
    - Include exact `git branch --show-current`, `git rev-parse HEAD`, and the mandatory `BLOCKED` mismatch stop.
    - Include task slice, the current task contract and its verification methods (or a path to it), engineering lenses (`atomic-change`, `observability-by-design`), required verification command(s), and `"Leave all changes uncommitted; do not push or delegate further."`
    - Strip all secrets, tokens, cookies, and PII.
-4. Execute via `agent-stack-delegate run`:
+4. Save the exact successful route JSON to a file. Follow `delegate`'s selected-target
+   native protocol: prefer native only for the same harness when the active host tool
+   demonstrably supports the exact selected model, workspace and permission boundaries.
+   Otherwise execute the same selection via `agent-stack-delegate run`:
    ```bash
    ~/.<harness-dir>/agent-stack/bin/agent-stack-delegate run \
      --orchestrator <agy|claude|codex|omp> \
      --role <role> \
      --handoff /tmp/delegate-handoff-<role>-<topic>-<ts>.md \
+     --selection /tmp/delegate-selection-<topic>-<ts>.json \
      --task "<complexity/scope hint>: <short summary>" \
      --cwd "$(pwd)" \
      --timeout 300
    ```
-   - For Step 6 trivial review-fix loop-backs, pass `--target <previous-target-id>` to stay sticky on the same implementer instead of re-rolling `jev`.
+   - For Step 6 trivial review-fix loop-backs, use `--target <previous-target-id>` in place of `--selection` to stay sticky; these options cannot be combined.
 
 ### 3. Loop Check, Failure Check & Mistake-Proof Retry Rules
 
@@ -314,7 +318,7 @@ Only after Step 0 routes to **FULL FLOW**.
      - Apply `observability-by-design` to new code paths
      - Run the full relevant test suite after GREEN phase
      - Leave changes uncommitted; report changed files, test output, and blockers
-   - Run `agent-stack-delegate run --orchestrator <h> --role implementer --handoff <path> --task "<complexity hint + summary>" --cwd "$(pwd)"`.
+   - Follow the selected-target native protocol above; for a runner call pass `--selection <route-json>` with the handoff and task. Do not call `run` without the selection after routing.
    - Record which `target_id` succeeded (for sticky `--target` use in Step 6 if needed).
    - If unconfigured, unavailable, or all external candidates fail cleanly (`dirty_workspace: false`, not `BLOCKED`), fall back to the **current harness's** native coding subagent (per Section 4 above — `invoke_subagent` in `agy`, `Agent` in `claude`, native subagent in `codex`/`omp`) using the Pre-Dispatch Gate.
 2. Verify `git status`, `git diff`, and re-run the test suite yourself in main.
