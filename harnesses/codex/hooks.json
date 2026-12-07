@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"\u0024{PLUGIN_ROOT}/hooks/adjudicator/adjudicator.py\" --codex",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -127,6 +127,8 @@ def build_codex(out_dir: Path, delegate_bin: Path | None = None) -> Path:
     copy_file_clean(REPO_ROOT / "harnesses" / "codex" / "plugin.json", dest / "plugin.json")
     copy_tree_clean(REPO_ROOT / "skills", dest / "skills")
     copy_tree_clean(REPO_ROOT / "agents", dest / "agents")
+    copy_file_clean(REPO_ROOT / "harnesses" / "codex" / "hooks.json", dest / "hooks" / "hooks.json")
+    copy_tree_clean(REPO_ROOT / "hooks" / "adjudicator", dest / "hooks" / "adjudicator")
     copy_file_clean(REPO_ROOT / "AGENTS.md", dest / "AGENTS.md")
     copy_file_clean(delegate_bin, dest / "bin" / DELEGATE_BIN_NAME)
     return dest

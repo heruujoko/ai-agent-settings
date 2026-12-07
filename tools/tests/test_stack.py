@@ -147,6 +147,11 @@ class TestStackBuild(unittest.TestCase):
             self.assertTrue((codex / "skills" / "atomic-change" / "SKILL.md").is_file())
             self.assertTrue((codex / "agents" / "code-executor.md").is_file())
             self.assertTrue((codex / "AGENTS.md").is_file())
+            hook = json.loads((codex / "hooks" / "hooks.json").read_text())
+            command = hook["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+            self.assertIn("--codex", command)
+            self.assertIn("PLUGIN_ROOT", command)
+            self.assertTrue((codex / "hooks" / "adjudicator" / "adjudicator.py").is_file())
 
             # omp bundle
             omp = dist / "omp"
