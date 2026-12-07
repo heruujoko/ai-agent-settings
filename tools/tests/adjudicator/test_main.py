@@ -38,6 +38,11 @@ class HookContractTests(HomeTestCase):
         self.assertEqual(proc.returncode, 0)
         self.assertEqual(json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
 
+    def test_codex_permission_bad_stdin_defers(self):
+        proc = self.run_hook("not json", mode_flag="--codex-permission")
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(json.loads(proc.stdout), {})
+
     def test_no_api_key_asks(self):
         proc = self.run_hook({"tool_name": "Write", "tool_input": {}})
         self.assertEqual(proc.returncode, 0, proc.stderr)

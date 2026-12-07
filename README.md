@@ -146,6 +146,12 @@ does not install them. `--skip-plugin-cli` retains the legacy direct-skill insta
   in Codex using `/hooks` before relying on it. Codex cannot request approval
   from a `PreToolUse` hook, so jev's ask verdicts and provider errors block the
   tool call with a reason. A blocked call requires a new decision before retrying.
+- Its Codex `PermissionRequest` hook also evaluates approval requests. Codex
+  sends even locally safe tools and commands to jev. A jev rejection denies the
+  request. Codex does not identify the exact grant scope in the documented
+  request payload, so allows, asks and provider failures leave the normal
+  approval prompt in charge.
+  A `PreToolUse` denial happens first, so it cannot trigger that prompt.
 - The `--skip-plugin-cli` installation path installs skills without registering
   the plugin hook.
 - Optional routing & adjudicator config (isolated to `~/.codex/agent-stack/`):
