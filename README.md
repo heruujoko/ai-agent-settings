@@ -153,6 +153,8 @@ does not install them. `--skip-plugin-cli` retains the legacy direct-skill insta
   request payload, so allows, asks and provider failures leave the normal
   approval prompt in charge.
   A `PreToolUse` denial happens first, so it cannot trigger that prompt.
+- When `~/.codex/config.toml` exists, detecting inline hooks requires Python
+  3.11 or newer, or the `tomli` package on older Python versions.
 - The `--skip-plugin-cli` installation path installs skills without registering
   the Codex user hooks.
 - Optional routing & adjudicator config (isolated to `~/.codex/agent-stack/`):

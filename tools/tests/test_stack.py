@@ -14,6 +14,90 @@ STACK_FUNCTIONS = runpy.run_path(str(STACK_CLI))
 
 
 class TestCodexUserHooks(unittest.TestCase):
+    @staticmethod
+    def inline_config(home, matcher="*", handler_extra=""):
+        entries = STACK_FUNCTIONS["codex_user_hook_entries"](home)
+        sections = []
+        for event, groups in entries.items():
+            command = groups[0]["hooks"][0]["command"]
+            sections.append(
+                f'[[hooks.{event}]]\nmatcher = {json.dumps(matcher)}\n'
+                f'[[hooks.{event}.hooks]]\ntype = "command"\n'
+                f'command = {json.dumps(command)}\ntimeout = 30\n{handler_extra}\n'
+            )
+        return "\n".join(sections)
+
+    def test_inline_config_deduplicates_and_survives_reinstalls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            config = home / ".codex" / "config.toml"
+            config.parent.mkdir()
+            original = self.inline_config(home)
+            config.write_text(original)
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            hooks = home / ".codex" / "hooks.json"
+            self.assertFalse(any(json.loads(hooks.read_text())["hooks"].values()))
+            self.assertEqual(config.read_text(), original)
+            STACK_FUNCTIONS["uninstall_codex_hooks"](home)
+            self.assertEqual(config.read_text(), original)
+
+    def test_inline_config_added_after_install_removes_owned_duplicates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            hooks = home / ".codex" / "hooks.json"
+            config = home / ".codex" / "config.toml"
+            original = self.inline_config(home)
+            config.write_text(original)
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            self.assertFalse(any(json.loads(hooks.read_text())["hooks"].values()))
+            self.assertEqual(config.read_text(), original)
+
+    def test_bad_toml_is_preserved_without_installing_hooks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            config = home / ".codex" / "config.toml"
+            config.parent.mkdir()
+            config.write_text("[bad")
+            with self.assertRaisesRegex(RuntimeError, "config.toml"):
+                STACK_FUNCTIONS["install_codex_hooks"](home)
+            self.assertEqual(config.read_text(), "[bad")
+            self.assertFalse((home / ".codex" / "hooks.json").exists())
+
+    def test_scoped_inline_hook_does_not_suppress_wildcard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            config = home / ".codex" / "config.toml"
+            config.parent.mkdir()
+            config.write_text(self.inline_config(home, matcher="^Bash$"))
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            hooks = json.loads((home / ".codex" / "hooks.json").read_text())
+            self.assertEqual(hooks["hooks"]["PreToolUse"][0]["matcher"], "*")
+
+    def test_async_inline_hook_does_not_suppress_synchronous_hook(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            config = home / ".codex" / "config.toml"
+            config.parent.mkdir()
+            config.write_text(self.inline_config(home, handler_extra="async = true"))
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            hooks = json.loads((home / ".codex" / "hooks.json").read_text())
+            self.assertNotIn("async", hooks["hooks"]["PreToolUse"][0]["hooks"][0])
+
+    def test_user_owned_duplicate_is_preserved_when_inline_hook_exists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            config = home / ".codex" / "config.toml"
+            config.parent.mkdir()
+            config.write_text(self.inline_config(home))
+            hooks = home / ".codex" / "hooks.json"
+            original = {"hooks": STACK_FUNCTIONS["codex_user_hook_entries"](home)}
+            hooks.write_text(json.dumps(original))
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            STACK_FUNCTIONS["uninstall_codex_hooks"](home)
+            self.assertEqual(json.loads(hooks.read_text()), original)
+
     def test_hook_command_quotes_shell_characters_in_home(self):
         home = Path('/tmp/codex "user" $name `literal`')
         entries = STACK_FUNCTIONS["codex_user_hook_entries"](home)

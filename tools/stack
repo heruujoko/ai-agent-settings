@@ -554,10 +554,32 @@ def write_codex_user_hooks(path: Path, data: dict) -> None:
             os.unlink(temporary)
 
 
+def read_codex_inline_hooks(home: Path) -> dict:
+    path = home / ".codex" / "config.toml"
+    if not path.exists() and not path.is_symlink():
+        return {}
+    try:
+        try:
+            import tomllib
+        except ModuleNotFoundError:
+            import tomli as tomllib
+        with path.open("rb") as stream:
+            config = tomllib.load(stream)
+        hooks = config.get("hooks", {})
+        if not isinstance(hooks, dict):
+            raise ValueError("expected hooks table")
+        if any(not isinstance(groups, list) for groups in hooks.values()):
+            raise ValueError("expected hook event arrays")
+        return hooks
+    except (OSError, ValueError, ImportError) as exc:
+        raise RuntimeError(f"cannot read Codex config.toml {path}; preserving it and user hooks") from exc
+
+
 def install_codex_hooks(home: Path) -> None:
     path = home / ".codex" / "hooks.json"
     marker = home / ".codex" / "agent-stack" / "codex-user-hooks.json"
     data = read_codex_user_hooks(path)
+    inline = read_codex_inline_hooks(home)
     try:
         ownership = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() and not marker.is_symlink() else {}
     except (OSError, ValueError) as exc:
@@ -575,17 +597,19 @@ def install_codex_hooks(home: Path) -> None:
         if event not in events:
             created_events.append(event)
         groups = events.setdefault(event, [])
+        inline_groups = inline.get(event, [])
         for entry in entries:
             scoped_commands = {
-                hook.get("command") for group in groups if isinstance(group, dict)
+                hook.get("command") for group in groups + inline_groups if isinstance(group, dict)
                 and group.get("matcher", "*") not in ("*", "")
                 for hook in group.get("hooks", []) if isinstance(hook, dict)
             }
-            handlers = [
-                hook for group in groups if isinstance(group, dict)
-                and group.get("matcher", "*") in ("*", "")
-                for hook in group.get("hooks", []) if isinstance(hook, dict)
-            ]
+            def wildcard_handlers(source):
+                return [
+                    hook for group in source if isinstance(group, dict)
+                    and group.get("matcher", "*") in ("*", "")
+                    for hook in group.get("hooks", []) if isinstance(hook, dict)
+                ]
             def equivalent(existing, required):
                 timeout = existing.get("timeout", 600)
                 return (existing.get("type") == "command"
@@ -593,6 +617,18 @@ def install_codex_hooks(home: Path) -> None:
                         and existing.get("async", False) is False
                         and type(timeout) in (int, float)
                         and timeout >= required.get("timeout", 600))
+            inline_handlers = wildcard_handlers(inline_groups)
+            if all(any(equivalent(hook, required) for hook in inline_handlers)
+                   for required in entry["hooks"]):
+                for previous in list(owned.get(event, [])):
+                    if previous in groups:
+                        groups.remove(previous)
+                    owned[event].remove(previous)
+                handlers = wildcard_handlers(groups)
+                if any(equivalent(hook, required) for hook in handlers for required in entry["hooks"]):
+                    print(f"WARNING: user hooks.json duplicates inline agent-stack {event}; preserving user hooks", file=sys.stderr)
+                continue
+            handlers = wildcard_handlers(groups)
             if not all(any(equivalent(hook, required) for hook in handlers)
                        for required in entry["hooks"]):
                 if any(required["command"] in scoped_commands or
