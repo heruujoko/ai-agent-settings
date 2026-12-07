@@ -88,6 +88,12 @@ shared checkout, permissions and required role. Inherited model is sufficient on
 it is known to equal the selection. Never claim model equivalence from a prompt. If any
 capability is unknown or unavailable, run the selection through the binary instead.
 
+In Codex, check the session's direct tools for `spawn_agent` or the native
+subagent equivalent. The shell and connector tool inventory alone cannot establish
+whether native dispatch is available. Check the dispatch arguments and inherited
+settings against the selected candidate, including its reasoning effort and
+permissions. Follow the repository's launch rules and omit forbidden arguments.
+
 For an eligible native call, prepare the same checkout-verified handoff, then invoke
 `native-begin --orchestrator <harness> --role <role> --handoff <path> --selection
 <route-json> --cwd <checkout>` before dispatch. Only dispatch after it succeeds. Pass
@@ -109,6 +115,10 @@ For cross-harness or ineligible native calls, pass `--selection <route-json>` to
 It validates the candidate against current configuration and uses it for the first attempt;
 its existing bounded failover remains available after a clean failure. A changed or
 unavailable selection stops instead of silently choosing a different first candidate.
+Report the selected target, whether dispatch was native or used the runner, and
+the specific reason for using the runner (for example, the native tool cannot
+honor the selected effort). A successful route alone establishes selection.
+See the [Codex native smoke test](references/codex-native-smoke-test.md) for a live check.
 
 Write a lean portable handoff file outside the repository (`${TMPDIR:-/tmp}/delegate-handoff-<role>-<topic>-<timestamp>.md`) containing:
 - Goal and observable acceptance criteria.
