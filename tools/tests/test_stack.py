@@ -5,10 +5,188 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import runpy
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STACK_CLI = REPO_ROOT / "tools" / "stack"
+STACK_FUNCTIONS = runpy.run_path(str(STACK_CLI))
+
+
+class TestCodexUserHooks(unittest.TestCase):
+    @staticmethod
+    def inline_config(home, matcher="*", handler_extra=""):
+        entries = STACK_FUNCTIONS["codex_user_hook_entries"](home)
+        sections = []
+        for event, groups in entries.items():
+            command = groups[0]["hooks"][0]["command"]
+            sections.append(
+                f'[[hooks.{event}]]\nmatcher = {json.dumps(matcher)}\n'
+                f'[[hooks.{event}.hooks]]\ntype = "command"\n'
+                f'command = {json.dumps(command)}\ntimeout = 30\n{handler_extra}\n'
+            )
+        return "\n".join(sections)
+
+    def test_inline_config_deduplicates_and_survives_reinstalls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            config = home / ".codex" / "config.toml"
+            config.parent.mkdir()
+            original = self.inline_config(home)
+            config.write_text(original)
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            hooks = home / ".codex" / "hooks.json"
+            self.assertFalse(any(json.loads(hooks.read_text())["hooks"].values()))
+            self.assertEqual(config.read_text(), original)
+            STACK_FUNCTIONS["uninstall_codex_hooks"](home)
+            self.assertEqual(config.read_text(), original)
+
+    def test_inline_config_added_after_install_removes_owned_duplicates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            hooks = home / ".codex" / "hooks.json"
+            config = home / ".codex" / "config.toml"
+            original = self.inline_config(home)
+            config.write_text(original)
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            self.assertFalse(any(json.loads(hooks.read_text())["hooks"].values()))
+            self.assertEqual(config.read_text(), original)
+
+    def test_bad_toml_is_preserved_without_installing_hooks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            config = home / ".codex" / "config.toml"
+            config.parent.mkdir()
+            config.write_text("[bad")
+            with self.assertRaisesRegex(RuntimeError, "config.toml"):
+                STACK_FUNCTIONS["install_codex_hooks"](home)
+            self.assertEqual(config.read_text(), "[bad")
+            self.assertFalse((home / ".codex" / "hooks.json").exists())
+
+    def test_scoped_inline_hook_does_not_suppress_wildcard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            config = home / ".codex" / "config.toml"
+            config.parent.mkdir()
+            config.write_text(self.inline_config(home, matcher="^Bash$"))
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            hooks = json.loads((home / ".codex" / "hooks.json").read_text())
+            self.assertEqual(hooks["hooks"]["PreToolUse"][0]["matcher"], "*")
+
+    def test_async_inline_hook_does_not_suppress_synchronous_hook(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            config = home / ".codex" / "config.toml"
+            config.parent.mkdir()
+            config.write_text(self.inline_config(home, handler_extra="async = true"))
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            hooks = json.loads((home / ".codex" / "hooks.json").read_text())
+            self.assertNotIn("async", hooks["hooks"]["PreToolUse"][0]["hooks"][0])
+
+    def test_user_owned_duplicate_is_preserved_when_inline_hook_exists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            config = home / ".codex" / "config.toml"
+            config.parent.mkdir()
+            config.write_text(self.inline_config(home))
+            hooks = home / ".codex" / "hooks.json"
+            original = {"hooks": STACK_FUNCTIONS["codex_user_hook_entries"](home)}
+            hooks.write_text(json.dumps(original))
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            STACK_FUNCTIONS["uninstall_codex_hooks"](home)
+            self.assertEqual(json.loads(hooks.read_text()), original)
+
+    def test_hook_command_quotes_shell_characters_in_home(self):
+        home = Path('/tmp/codex "user" $name `literal`')
+        entries = STACK_FUNCTIONS["codex_user_hook_entries"](home)
+        command = entries["PreToolUse"][0]["hooks"][0]["command"]
+        result = subprocess.run(["sh", "-c", 'set -- ' + command + '; printf "%s" "$3"'],
+                                capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, str(home / ".codex" / "agent-stack" / "marketplace" / "plugin" / "hooks" / "adjudicator" / "adjudicator.py"))
+
+    def test_install_is_idempotent_and_preserves_user_hooks_on_uninstall(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            hooks = home / ".codex" / "hooks.json"
+            hooks.parent.mkdir()
+            original = {"description": "user", "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "user-hook"}]}]}}
+            hooks.write_text(json.dumps(original))
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            installed = json.loads(hooks.read_text())
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            self.assertEqual(json.loads(hooks.read_text()), installed)
+            self.assertEqual(len(installed["hooks"]["PreToolUse"]), 2)
+            STACK_FUNCTIONS["uninstall_codex_hooks"](home)
+            self.assertEqual(json.loads(hooks.read_text()), original)
+
+    def test_existing_identical_user_hooks_are_not_owned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            hooks = home / ".codex" / "hooks.json"
+            hooks.parent.mkdir()
+            original = {"hooks": STACK_FUNCTIONS["codex_user_hook_entries"](home)}
+            hooks.write_text(json.dumps(original))
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            STACK_FUNCTIONS["uninstall_codex_hooks"](home)
+            self.assertEqual(json.loads(hooks.read_text()), original)
+
+    def test_invalid_user_hooks_are_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            hooks = home / ".codex" / "hooks.json"
+            hooks.parent.mkdir()
+            hooks.write_text("not json")
+            with self.assertRaises(RuntimeError):
+                STACK_FUNCTIONS["install_codex_hooks"](home)
+            self.assertEqual(hooks.read_text(), "not json")
+
+    def test_modified_or_grouped_user_hook_is_not_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            hooks = home / ".codex" / "hooks.json"
+            hooks.parent.mkdir()
+            existing = STACK_FUNCTIONS["codex_user_hook_entries"](home)
+            existing["PreToolUse"][0]["hooks"].append({"type": "command", "command": "custom"})
+            original = {"hooks": existing}
+            hooks.write_text(json.dumps(original))
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            self.assertEqual(json.loads(hooks.read_text()), original)
+            STACK_FUNCTIONS["uninstall_codex_hooks"](home)
+            self.assertEqual(json.loads(hooks.read_text()), original)
+
+    def test_restricted_matcher_does_not_suppress_wildcard_hook(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            hooks = home / ".codex" / "hooks.json"
+            hooks.parent.mkdir()
+            existing = STACK_FUNCTIONS["codex_user_hook_entries"](home)
+            existing["PreToolUse"][0]["matcher"] = "^Bash$"
+            original = {"hooks": existing}
+            hooks.write_text(json.dumps(original))
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            installed = json.loads(hooks.read_text())
+            self.assertEqual([group["matcher"] for group in installed["hooks"]["PreToolUse"]], ["^Bash$", "*"])
+            STACK_FUNCTIONS["uninstall_codex_hooks"](home)
+            self.assertEqual(json.loads(hooks.read_text()), original)
+
+    def test_async_handler_does_not_suppress_synchronous_hook(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            hooks = home / ".codex" / "hooks.json"
+            hooks.parent.mkdir()
+            existing = STACK_FUNCTIONS["codex_user_hook_entries"](home)
+            existing["PreToolUse"][0]["hooks"][0]["async"] = True
+            original = {"hooks": existing}
+            hooks.write_text(json.dumps(original))
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            installed = json.loads(hooks.read_text())
+            self.assertEqual(len(installed["hooks"]["PreToolUse"]), 2)
+            self.assertTrue(installed["hooks"]["PreToolUse"][0]["hooks"][0]["async"])
+            self.assertNotIn("async", installed["hooks"]["PreToolUse"][1]["hooks"][0])
+            STACK_FUNCTIONS["uninstall_codex_hooks"](home)
+            self.assertEqual(json.loads(hooks.read_text()), original)
 
 
 def find_symlinks(root: Path) -> list[Path]:
@@ -147,7 +325,8 @@ class TestStackBuild(unittest.TestCase):
             self.assertTrue((codex / "skills" / "atomic-change" / "SKILL.md").is_file())
             self.assertTrue((codex / "agents" / "code-executor.md").is_file())
             self.assertTrue((codex / "AGENTS.md").is_file())
-            hook = json.loads((codex / "hooks" / "hooks.json").read_text())
+            self.assertFalse((codex / "hooks" / "hooks.json").exists())
+            hook = json.loads((REPO_ROOT / "harnesses" / "codex" / "hooks.json").read_text())
             command = hook["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
             self.assertIn("--codex", command)
             self.assertIn("PLUGIN_ROOT", command)

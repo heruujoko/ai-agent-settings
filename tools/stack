@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -127,7 +128,6 @@ def build_codex(out_dir: Path, delegate_bin: Path | None = None) -> Path:
     copy_file_clean(REPO_ROOT / "harnesses" / "codex" / "plugin.json", dest / "plugin.json")
     copy_tree_clean(REPO_ROOT / "skills", dest / "skills")
     copy_tree_clean(REPO_ROOT / "agents", dest / "agents")
-    copy_file_clean(REPO_ROOT / "harnesses" / "codex" / "hooks.json", dest / "hooks" / "hooks.json")
     copy_tree_clean(REPO_ROOT / "hooks" / "adjudicator", dest / "hooks" / "adjudicator")
     copy_file_clean(REPO_ROOT / "AGENTS.md", dest / "AGENTS.md")
     copy_file_clean(delegate_bin, dest / "bin" / DELEGATE_BIN_NAME)
@@ -511,6 +511,174 @@ def uninstall_codex_binary(home: Path) -> None:
         stamp.unlink()
 
 
+def codex_user_hook_entries(home: Path) -> dict:
+    template = json.loads((REPO_ROOT / "harnesses" / "codex" / "hooks.json").read_text(encoding="utf-8"))
+    root = str(home / ".codex" / "agent-stack" / "marketplace" / "plugin")
+    # The template uses double quotes around PLUGIN_ROOT. Escape shell-active
+    # characters so a home path cannot change the hook command.
+    root = root.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("`", "\\`")
+    for groups in template["hooks"].values():
+        for group in groups:
+            for hook in group["hooks"]:
+                hook["command"] = hook["command"].replace("${PLUGIN_ROOT}", root)
+    return template["hooks"]
+
+
+def read_codex_user_hooks(path: Path) -> dict:
+    if path.is_symlink():
+        raise RuntimeError(f"user hooks {path} is a symlink; preserving it")
+    if not path.exists():
+        return {"hooks": {}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict):
+            raise ValueError("expected a hooks object")
+        if any(not isinstance(groups, list) for groups in data.get("hooks", {}).values()):
+            raise ValueError("expected hook event arrays")
+        return data
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"cannot read user hooks {path}; preserving it") from exc
+
+
+def write_codex_user_hooks(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".agent-stack-hooks-", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(data, stream, indent=2)
+            stream.write("\n")
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def read_codex_inline_hooks(home: Path) -> dict:
+    path = home / ".codex" / "config.toml"
+    if not path.exists() and not path.is_symlink():
+        return {}
+    try:
+        try:
+            import tomllib
+        except ModuleNotFoundError:
+            import tomli as tomllib
+        with path.open("rb") as stream:
+            config = tomllib.load(stream)
+        hooks = config.get("hooks", {})
+        if not isinstance(hooks, dict):
+            raise ValueError("expected hooks table")
+        if any(not isinstance(groups, list) for groups in hooks.values()):
+            raise ValueError("expected hook event arrays")
+        return hooks
+    except (OSError, ValueError, ImportError) as exc:
+        raise RuntimeError(f"cannot read Codex config.toml {path}; preserving it and user hooks") from exc
+
+
+def install_codex_hooks(home: Path) -> None:
+    path = home / ".codex" / "hooks.json"
+    marker = home / ".codex" / "agent-stack" / "codex-user-hooks.json"
+    data = read_codex_user_hooks(path)
+    inline = read_codex_inline_hooks(home)
+    try:
+        ownership = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() and not marker.is_symlink() else {}
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"cannot read hook ownership marker {marker}; preserving it") from exc
+    if marker.is_symlink() or (marker.exists() and not marker.is_file()):
+        raise RuntimeError(f"invalid hook ownership marker {marker}; preserving it")
+    owned = ownership.get("entries", {})
+    if not isinstance(owned, dict):
+        raise RuntimeError(f"invalid hook ownership marker {marker}; preserving it")
+    created_hooks = ownership.get("created_hooks", "hooks" not in data)
+    events = data.setdefault("hooks", {})
+    created_events = ownership.get("created_events", [])
+    created = ownership.get("created_file", not path.exists())
+    for event, entries in codex_user_hook_entries(home).items():
+        if event not in events:
+            created_events.append(event)
+        groups = events.setdefault(event, [])
+        inline_groups = inline.get(event, [])
+        for entry in entries:
+            scoped_commands = {
+                hook.get("command") for group in groups + inline_groups if isinstance(group, dict)
+                and group.get("matcher", "*") not in ("*", "")
+                for hook in group.get("hooks", []) if isinstance(hook, dict)
+            }
+            def wildcard_handlers(source):
+                return [
+                    hook for group in source if isinstance(group, dict)
+                    and group.get("matcher", "*") in ("*", "")
+                    for hook in group.get("hooks", []) if isinstance(hook, dict)
+                ]
+            def equivalent(existing, required):
+                timeout = existing.get("timeout", 600)
+                return (existing.get("type") == "command"
+                        and existing.get("command") == required["command"]
+                        and existing.get("async", False) is False
+                        and type(timeout) in (int, float)
+                        and timeout >= required.get("timeout", 600))
+            inline_handlers = wildcard_handlers(inline_groups)
+            if all(any(equivalent(hook, required) for hook in inline_handlers)
+                   for required in entry["hooks"]):
+                for previous in list(owned.get(event, [])):
+                    if previous in groups:
+                        groups.remove(previous)
+                    owned[event].remove(previous)
+                handlers = wildcard_handlers(groups)
+                if any(equivalent(hook, required) for hook in handlers for required in entry["hooks"]):
+                    print(f"WARNING: user hooks.json duplicates inline agent-stack {event}; preserving user hooks", file=sys.stderr)
+                continue
+            handlers = wildcard_handlers(groups)
+            if not all(any(equivalent(hook, required) for hook in handlers)
+                       for required in entry["hooks"]):
+                if any(required["command"] in scoped_commands or
+                       any(hook.get("command") == required["command"] for hook in handlers)
+                       for required in entry["hooks"]):
+                    print(f"WARNING: user hook overlaps agent-stack {event}; matching calls may run both", file=sys.stderr)
+                groups.append(entry)
+                owned.setdefault(event, []).append(entry)
+    write_codex_user_hooks(path, data)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"entries": owned, "created_file": created,
+                                  "created_hooks": created_hooks,
+                                  "created_events": created_events}, indent=2) + "\n", encoding="utf-8")
+
+
+def uninstall_codex_hooks(home: Path) -> None:
+    path = home / ".codex" / "hooks.json"
+    marker = home / ".codex" / "agent-stack" / "codex-user-hooks.json"
+    if not marker.is_file() or marker.is_symlink():
+        return
+    if not path.exists() and not path.is_symlink():
+        marker.unlink()
+        return
+    try:
+        ownership = json.loads(marker.read_text(encoding="utf-8"))
+        owned = ownership["entries"]
+        if not isinstance(owned, dict):
+            raise ValueError("invalid entries")
+        data = read_codex_user_hooks(path)
+    except (OSError, ValueError, KeyError, RuntimeError):
+        print(f"WARNING: cannot safely remove Codex user hooks in {path}", file=sys.stderr)
+        return
+    events = data.setdefault("hooks", {})
+    for event, entries in owned.items():
+        groups = events.get(event, [])
+        for entry in entries:
+            if entry in groups:
+                groups.remove(entry)
+        if not groups and event in ownership.get("created_events", []):
+            events.pop(event, None)
+    if not events and ownership.get("created_hooks"):
+        data.pop("hooks", None)
+    if ownership.get("created_file") and data in ({}, {"hooks": {}}):
+        if path.exists():
+            path.unlink()
+    else:
+        write_codex_user_hooks(path, data)
+    marker.unlink()
+
+
 def install_codex(out_dir: Path, home: Path, delegate_bin: Path | None = None,
                   skip_plugin_cli: bool = False) -> None:
     bundle = out_dir / "codex"
@@ -552,6 +720,7 @@ def install_codex(out_dir: Path, home: Path, delegate_bin: Path | None = None,
         codex_cli(home, "marketplace", "add", str(marketplace), "--json")
         codex_cli(home, "add", CODEX_PLUGIN_ID, "--json")
         migrate_codex_skills(home, bundle)
+        install_codex_hooks(home)
     if skip_plugin_cli:
         install_managed_files(bundle / "agents", home / ".codex" / "agents")
     else:
@@ -632,6 +801,8 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
                     )
             print("uninstalled claude")
         elif name == "codex":
+            if not args.skip_plugin_cli:
+                uninstall_codex_hooks(home)
             if not args.skip_plugin_cli:
                 if codex_marketplace_is_ours(home):
                     result = codex_cli(home, "list", "--json")

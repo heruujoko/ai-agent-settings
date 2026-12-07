@@ -142,7 +142,8 @@ does not install them. `--skip-plugin-cli` retains the legacy direct-skill insta
 
 - Copies each skill into `~/.codex/skills/<name>/` (preserving `~/.codex/skills/.system/`), roles to `~/.codex/agents/`, and the compiled binary to `~/.codex/agent-stack/bin/agent-stack-delegate`.
 - Copies `AGENTS.md` to `~/.codex/AGENTS.md` only if missing.
-- The Codex plugin includes a jev `PreToolUse` hook. Review and trust the hook
+- The Codex installer registers user-level jev hooks in `~/.codex/hooks.json`,
+  preserving other user hooks. Review and trust the hooks
   in Codex using `/hooks` before relying on it. Codex cannot request approval
   from a `PreToolUse` hook, so jev's ask verdicts and provider errors block the
   tool call with a reason. A blocked call requires a new decision before retrying.
@@ -152,8 +153,10 @@ does not install them. `--skip-plugin-cli` retains the legacy direct-skill insta
   request payload, so allows, asks and provider failures leave the normal
   approval prompt in charge.
   A `PreToolUse` denial happens first, so it cannot trigger that prompt.
+- When `~/.codex/config.toml` exists, detecting inline hooks requires Python
+  3.11 or newer, or the `tomli` package on older Python versions.
 - The `--skip-plugin-cli` installation path installs skills without registering
-  the plugin hook.
+  the Codex user hooks.
 - Optional routing & adjudicator config (isolated to `~/.codex/agent-stack/`):
   ```bash
   mkdir -p ~/.codex/agent-stack
