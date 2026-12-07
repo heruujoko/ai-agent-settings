@@ -52,15 +52,17 @@ class NativeDecisionTests(HomeTestCase):
         self.assertEqual(result["decision"], "allow")
         self.assertFalse(result["respect_saved_permission"])
 
-    def test_codex_mode_emits_structured_verdict_json(self):
+    def test_codex_allowed_continues_without_permission_decision(self):
         result = self.run_native(
             {"type": "choice", "choice": "allowed", "confidence": 0.95},
             flag="--codex",
         )
-        verdict = result["hookSpecificOutput"]
-        self.assertEqual(verdict["hookEventName"], "PreToolUse")
-        self.assertEqual(verdict["permissionDecision"], "allow")
-        self.assertIn("allowed", verdict["permissionDecisionReason"])
+        self.assertEqual(result, {})
+
+    def test_codex_safe_tool_continues_without_permission_decision(self):
+        result = self.run_native(payload={"tool_name": "Read", "tool_input": {}},
+                                 flag="--codex")
+        self.assertEqual(result, {})
 
     def test_codex_ask_and_transport_failure_deny(self):
         for case in ({"answer": {"type": "choice", "choice": "human_ask", "confidence": 0.9}},

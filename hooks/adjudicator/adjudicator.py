@@ -280,9 +280,13 @@ def emit(decision, reason="", respect_saved_permission=False, mode=None):
         sys.stdout.write("\n")
         return
     if mode == "codex":
+        if decision == "allow":
+            json.dump({}, sys.stdout)
+            sys.stdout.write("\n")
+            return
         json.dump({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
-            "permissionDecision": "deny" if decision == "ask" else decision,
+            "permissionDecision": "deny",
             "permissionDecisionReason": reason,
         }}, sys.stdout)
         sys.stdout.write("\n")
