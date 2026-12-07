@@ -152,6 +152,8 @@ class TestStackBuild(unittest.TestCase):
             self.assertIn("--codex", command)
             self.assertIn("PLUGIN_ROOT", command)
             self.assertTrue((codex / "hooks" / "adjudicator" / "adjudicator.py").is_file())
+            permission_command = hook["hooks"]["PermissionRequest"][0]["hooks"][0]["command"]
+            self.assertIn("--codex-permission", permission_command)
 
             # omp bundle
             omp = dist / "omp"

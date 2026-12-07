@@ -4,6 +4,7 @@
 Outputs classic control JSON, native verdict JSON for Claude and OMP, and
 Antigravity PreToolUse JSON under --agy. Codex uses hookSpecificOutput and
 denies asks and errors because its PreToolUse hook does not support ask.
+Codex PermissionRequest emits a decision only for an actual jev verdict.
 """
 import json
 import math
@@ -48,6 +49,8 @@ def parse_mode(argv):
         return "agy"
     if argv == ["--codex"]:
         return "codex"
+    if argv == ["--codex-permission"]:
+        return "codex-permission"
     if argv == ["--omp"]:
         return "omp"
     raise ValueError("invalid CLI arguments")
@@ -234,9 +237,9 @@ def evaluate_native(payload, cfg, post, profile=None, harness="claude", home=Non
     if profile is None:
         profile = profiles.load(home=home, harness=harness)  # raises on corrupt storage -> ask via main()
     tool = payload.get("tool_name", "")
-    if tool in cfg["safe_tools"]:
+    if harness != "codex" and tool in cfg["safe_tools"]:
         return "allow", "fast path: safe tool", False
-    if harness in ("claude", "codex", "omp") and tool == "Bash":
+    if harness in ("claude", "omp") and tool == "Bash":
         cmd = (payload.get("tool_input") or {}).get("command", "")
         if cmd in cfg["safe_commands"]:
             return "allow", "fast path: safe command", False
@@ -277,6 +280,18 @@ def emit(decision, reason="", respect_saved_permission=False, mode=None):
             else decision
         )
         json.dump({"decision": agy_decision, "reason": reason}, sys.stdout)
+        sys.stdout.write("\n")
+        return
+    if mode == "codex-permission":
+        if decision not in ("allow", "deny"):
+            json.dump({}, sys.stdout)
+        else:
+            verdict = {"behavior": decision}
+            if decision == "deny":
+                verdict["message"] = reason
+            json.dump({"hookSpecificOutput": {
+                "hookEventName": "PermissionRequest", "decision": verdict,
+            }}, sys.stdout)
         sys.stdout.write("\n")
         return
     if mode == "codex":
@@ -320,23 +335,54 @@ def main():
         mode = parse_mode(sys.argv[1:])
         payload = json.load(sys.stdin)
     except Exception as exc:
+        if sys.argv[1:] == ["--codex-permission"]:
+            emit("ask", mode="codex-permission")
+            return
         if sys.argv[1:] == ["--codex"]:
             emit("deny", f"agent-stack invalid hook input: {type(exc).__name__}", mode="codex")
             return
         print(f"agent-stack: {type(exc).__name__}", file=sys.stderr)
         sys.exit(1)
 
-    harness = mode if mode in ("agy", "codex", "omp") else "claude"
+    harness = "codex" if mode == "codex-permission" else (
+        mode if mode in ("agy", "codex", "omp") else "claude")
     try:
         normalized = normalize_payload(payload, harness=harness)
         cfg = load_config(harness=harness)
+        posted = False
+
+        def post_permission(payload, config):
+            nonlocal posted
+            core = payload["input"] if config["provider"] == "cloudflare" else payload
+            core["state"]["hook_event"] = "PermissionRequest"
+            core["state"]["approval_scope"] = "unknown"
+            core["state"]["permission_mode"] = normalized.get("permission_mode")
+            core["questions"]["verdict"]["instructions"] += (
+                " This is a permission approval request that may grant sandbox or "
+                "network escalation. Evaluate the permission grant and its scope, "
+                "not only the command. The exact grant scope is unavailable."
+            )
+            result = real_post(payload, config)
+            posted = True
+            return result
+
         decision, reason, eligible = evaluate_native(
-            normalized, cfg, real_post, harness=harness)
+            normalized, cfg, post_permission if mode == "codex-permission" else real_post,
+            harness=harness)
+        if mode == "codex-permission" and not posted:
+            decision = "ask"
+        # Codex's documented PermissionRequest payload does not identify the
+        # exact grant scope. An allow cannot authorize an unknown grant.
+        if mode == "codex-permission" and decision == "allow":
+            decision = "ask"
         emit(decision, reason, eligible, mode=mode)
     except (ValueError, OSError, KeyError, TypeError) as exc:
         # Known config/provider/transport errors should force a human prompt.
         emit("ask", f"agent-stack unavailable: {type(exc).__name__}: {safe_error_message(exc)}", mode=mode)
     except Exception as exc:  # Codex must return an explicit denial
+        if mode == "codex-permission":
+            emit("ask", mode=mode)
+            return
         if mode == "codex":
             emit("deny", f"agent-stack unavailable: {type(exc).__name__}", mode=mode)
             return
