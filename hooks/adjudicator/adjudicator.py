@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """PreToolUse hook: ask a jev decide endpoint to verdict each tool call.
 
-Outputs classic control JSON, a verdict with saved-permission eligibility under
---claude, --codex, or --omp, or Antigravity PreToolUse JSON (allow/deny/ask/force_ask)
-under --agy. Known failures ask; unexpected failures exit 1 (the Claude adapter
-turns process failures into ask; Antigravity fails closed; classic invocation
-remains non-blocking).
+Outputs classic control JSON, native verdict JSON for Claude and OMP, and
+Antigravity PreToolUse JSON under --agy. Codex uses hookSpecificOutput and
+denies asks and errors because its PreToolUse hook does not support ask.
 """
 import json
 import math
@@ -281,7 +279,15 @@ def emit(decision, reason="", respect_saved_permission=False, mode=None):
         json.dump({"decision": agy_decision, "reason": reason}, sys.stdout)
         sys.stdout.write("\n")
         return
-    if mode in ("claude", "codex", "omp"):
+    if mode == "codex":
+        json.dump({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny" if decision == "ask" else decision,
+            "permissionDecisionReason": reason,
+        }}, sys.stdout)
+        sys.stdout.write("\n")
+        return
+    if mode in ("claude", "omp"):
         json.dump({"decision": decision, "reason": reason,
                    "respect_saved_permission": respect_saved_permission}, sys.stdout)
         sys.stdout.write("\n")
@@ -310,6 +316,9 @@ def main():
         mode = parse_mode(sys.argv[1:])
         payload = json.load(sys.stdin)
     except Exception as exc:
+        if sys.argv[1:] == ["--codex"]:
+            emit("deny", f"agent-stack invalid hook input: {type(exc).__name__}", mode="codex")
+            return
         print(f"agent-stack: {type(exc).__name__}", file=sys.stderr)
         sys.exit(1)
 
@@ -323,7 +332,10 @@ def main():
     except (ValueError, OSError, KeyError, TypeError) as exc:
         # Known config/provider/transport errors should force a human prompt.
         emit("ask", f"agent-stack unavailable: {type(exc).__name__}: {safe_error_message(exc)}", mode=mode)
-    except Exception as exc:  # unexpected failure: native permissions remain in charge
+    except Exception as exc:  # Codex must return an explicit denial
+        if mode == "codex":
+            emit("deny", f"agent-stack unavailable: {type(exc).__name__}", mode=mode)
+            return
         print(f"agent-stack: {type(exc).__name__}", file=sys.stderr)
         sys.exit(1)
 

@@ -57,9 +57,23 @@ class NativeDecisionTests(HomeTestCase):
             {"type": "choice", "choice": "allowed", "confidence": 0.95},
             flag="--codex",
         )
-        self.assertEqual(result["decision"], "allow")
-        self.assertFalse(result["respect_saved_permission"])
-        self.assertIn("allowed", result["reason"])
+        verdict = result["hookSpecificOutput"]
+        self.assertEqual(verdict["hookEventName"], "PreToolUse")
+        self.assertEqual(verdict["permissionDecision"], "allow")
+        self.assertIn("allowed", verdict["permissionDecisionReason"])
+
+    def test_codex_ask_and_transport_failure_deny(self):
+        for case in ({"answer": {"type": "choice", "choice": "human_ask", "confidence": 0.9}},
+                     {"error": OSError("unavailable")}):
+            with self.subTest(case=case):
+                result = self.run_native(flag="--codex", **case)
+                self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_codex_unexpected_error_denies(self):
+        result = self.run_native(flag="--codex", error=RuntimeError("private detail"))
+        verdict = result["hookSpecificOutput"]
+        self.assertEqual(verdict["permissionDecision"], "deny")
+        self.assertNotIn("private detail", verdict["permissionDecisionReason"])
 
 
 if __name__ == "__main__":
