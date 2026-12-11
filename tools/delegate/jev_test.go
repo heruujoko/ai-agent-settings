@@ -230,4 +230,24 @@ func TestBuildJevRequestBodySharpenedInstructions(t *testing.T) {
 	if got := payload.Questions.Target.Criteria["codex:terra"]; !strings.Contains(got, "Primary implementer") {
 		t.Fatalf("criteria codex:terra = %q, want original description", got)
 	}
+
+	// Emitted candidates must preserve the input order of sampleHealthy().
+	var state struct {
+		State struct {
+			Candidates []struct {
+				ID string `json:"id"`
+			} `json:"candidates"`
+		} `json:"state"`
+	}
+	if err := json.Unmarshal(body, &state); err != nil {
+		t.Fatalf("unmarshal state: %v", err)
+	}
+	if len(state.State.Candidates) != len(sampleHealthy()) {
+		t.Fatalf("got %d candidates, want %d", len(state.State.Candidates), len(sampleHealthy()))
+	}
+	for i, c := range state.State.Candidates {
+		if want := sampleHealthy()[i].TargetID; c.ID != want {
+			t.Fatalf("candidate[%d] id = %q, want %q (order must match input)", i, c.ID, want)
+		}
+	}
 }
