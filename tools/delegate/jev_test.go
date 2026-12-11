@@ -220,7 +220,7 @@ func TestBuildJevRequestBodySharpenedInstructions(t *testing.T) {
 	}
 
 	inst := payload.Questions.Target.Instructions
-	for _, want := range []string{"complexity", "circuit_state", "closed over half_open", "description"} {
+	for _, want := range []string{"complexity", "circuit_state", "closed over half_open", "description", "priority order", "earlier candidate"} {
 		if !strings.Contains(inst, want) {
 			t.Fatalf("instructions missing %q: %q", want, inst)
 		}
