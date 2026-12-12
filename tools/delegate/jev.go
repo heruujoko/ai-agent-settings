@@ -175,7 +175,7 @@ func buildJevRequestBody(orchestrator, role, task, cwd string, healthy []Healthy
 		"questions": map[string]any{
 			"target": map[string]any{
 				"type":         "choice",
-				"instructions": "Select the best healthy harness:model target for this delegation role and task. Compare the task against each candidate: judge its complexity, scope, and speed-versus-depth needs, then weigh the candidate's description and circuit_state (prefer closed over half_open). Match lightweight, boilerplate, or fast tasks to fast/lightweight candidates; match multi-file, complex, or high-risk tasks to primary/high-effort candidates.",
+				"instructions": "Select the best healthy harness:model target for this delegation role and task. Compare the task against each candidate: judge its complexity, scope, and speed-versus-depth needs, then weigh the candidate's description and circuit_state (prefer closed over half_open). Match lightweight, boilerplate, or fast tasks to fast/lightweight candidates; match multi-file, complex, or high-risk tasks to primary/high-effort candidates. Candidates are listed in the user's configured priority order (first = highest priority); when candidates are otherwise comparable in task fit and circuit_state, prefer the earlier candidate.",
 				"criteria":     criteria,
 			},
 		},
