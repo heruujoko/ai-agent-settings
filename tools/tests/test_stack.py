@@ -65,6 +65,22 @@ class TestCodexUserHooks(unittest.TestCase):
             self.assertEqual(config.read_text(), "[bad")
             self.assertFalse((home / ".codex" / "hooks.json").exists())
 
+    def test_trusted_hash_state_table_does_not_block_inline_hooks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            config = home / ".codex" / "config.toml"
+            config.parent.mkdir()
+            original = (self.inline_config(home)
+                        + f'\n[hooks.state."{home / ".codex" / "hooks.json"}:session_start:0:0"]\n'
+                        + 'trusted_hash = "sha256:0000000000000000"\n')
+            config.write_text(original)
+            STACK_FUNCTIONS["install_codex_hooks"](home)
+            hooks = home / ".codex" / "hooks.json"
+            self.assertFalse(any(json.loads(hooks.read_text())["hooks"].values()))
+            self.assertEqual(config.read_text(), original)
+            STACK_FUNCTIONS["uninstall_codex_hooks"](home)
+            self.assertEqual(config.read_text(), original)
+
     def test_scoped_inline_hook_does_not_suppress_wildcard(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)

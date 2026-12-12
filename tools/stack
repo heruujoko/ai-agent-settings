@@ -568,9 +568,9 @@ def read_codex_inline_hooks(home: Path) -> dict:
         hooks = config.get("hooks", {})
         if not isinstance(hooks, dict):
             raise ValueError("expected hooks table")
-        if any(not isinstance(groups, list) for groups in hooks.values()):
-            raise ValueError("expected hook event arrays")
-        return hooks
+        # Codex keeps hook trust decisions in tables such as
+        # [hooks.state."<file>:<event>:0:0"]; only list values are event arrays.
+        return {event: groups for event, groups in hooks.items() if isinstance(groups, list)}
     except (OSError, ValueError, ImportError) as exc:
         raise RuntimeError(f"cannot read Codex config.toml {path}; preserving it and user hooks") from exc
 
