@@ -130,6 +130,36 @@ class LoadConfigTests(HomeTestCase):
             finally:
                 os.unlink(path)
 
+
+    def test_config_file_provider_used_when_env_absent(self):
+        path = write_cfg({"provider": "cloudflare"})
+        try:
+            cfg = load_config(env={"AGENT_STACK_CONFIG": path,
+                                   "CLOUDFLARE_ACCOUNT_ID": "acc123",
+                                   "CLOUDFLARE_API_TOKEN": "cf-token"}, home=self.home)
+            self.assertEqual(cfg["provider"], "cloudflare")
+            self.assertIn("acc123", cfg["endpoint"])
+            self.assertEqual(cfg["key_hint"], "")
+        finally:
+            os.unlink(path)
+
+    def test_env_provider_wins_over_config_file(self):
+        path = write_cfg({"provider": "cloudflare"})
+        try:
+            cfg = load_config(env={"AGENT_STACK_CONFIG": path,
+                                   "AGENT_STACK_PROVIDER": "hosted"}, home=self.home)
+            self.assertEqual(cfg["provider"], "hosted")
+        finally:
+            os.unlink(path)
+
+    def test_config_file_invalid_provider(self):
+        path = write_cfg({"provider": "aws"})
+        try:
+            with self.assertRaises(ValueError):
+                load_config(env={"AGENT_STACK_CONFIG": path}, home=self.home)
+        finally:
+            os.unlink(path)
+
     def test_missing_config_file_ignored(self):
         cfg = load_config(env={"AGENT_STACK_CONFIG": "/nonexistent.json"}, home=self.home)
         self.assertEqual(cfg["safe_tools"], DEFAULT_SAFE_TOOLS)

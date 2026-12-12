@@ -57,6 +57,18 @@ Tell the user to edit the profile locally, save, and open a **new terminal**.
 Start a new Codex process from that terminal: changing a shell profile does not
 update the environment of an already running Codex process or application.
 
+If the launcher cannot carry environment variables at all (for example a Codex
+process started by a desktop app or another service rather than a login shell),
+persist the provider select in the harness store instead:
+
+    ~/.codex/agent-stack/config.json
+    {"provider": "cloudflare"}
+
+`AGENT_STACK_PROVIDER` still wins when present. This file supplies only the
+provider name; `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` must still
+reach the hook process through its environment, and a sandbox must never wrap
+the hook or the commands that invoke it.
+
 ## Step 3 — Where the values come from
 
 - **Account ID**: Cloudflare dashboard → Workers & Pages → account ID shown in

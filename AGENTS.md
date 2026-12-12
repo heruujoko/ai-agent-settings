@@ -43,7 +43,9 @@ provider/permission failure instead of doing its work.
   delegation follows the same rule: never add `--sandbox`.
 - The hook inherits the Codex process environment: launch Codex with
   `AGENT_STACK_PROVIDER=cloudflare` plus `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`
-  already exported. A sandbox or a missing provider env shows up as a blocked Git/goal
+  already exported. When a launcher cannot carry that environment, persist the provider in
+  `~/.<harness>/agent-stack/config.json` (`{"provider": "cloudflare"}`); the variable still
+  wins when present. A sandbox or a missing provider env shows up as a blocked Git/goal
   update, not as a task result.
 - Treat a sandbox-caused provider/permission block as an environment error: stop, report it,
   and relaunch unsandboxed. Never downgrade to a no-network fallback or reword the failed

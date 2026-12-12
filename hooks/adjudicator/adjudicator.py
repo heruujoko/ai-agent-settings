@@ -87,9 +87,6 @@ def load_config(env=None, harness="claude", home=None):
         raise ValueError(f"unknown harness: {harness}")
     env = os.environ if env is None else env
     default_safe_tools = AGY_SAFE_TOOLS if harness == "agy" else DEFAULT_SAFE_TOOLS
-    provider = _get_env_var(env, "PROVIDER", "hosted")
-    if provider not in ("hosted", "cloudflare"):
-        raise ValueError("invalid AGENT_STACK_PROVIDER")
     try:
         timeout = int(_get_env_var(env, "TIMEOUT", "10"))
         confidence = float(_get_env_var(env, "MIN_CONFIDENCE", "0.5"))
@@ -97,6 +94,30 @@ def load_config(env=None, harness="claude", home=None):
         raise ValueError("invalid numeric setting") from exc
     if timeout <= 0 or not math.isfinite(confidence) or not 0 <= confidence <= 1:
         raise ValueError("invalid timeout or confidence threshold")
+    resolved_home = home if home is not None else env.get("HOME")
+    path = _get_env_var(env, "CONFIG") or os.path.join(
+        profiles.store_dir(home=resolved_home, harness=harness), "config.json"
+    )
+    rules = {}
+    if os.path.exists(path):
+        with open(path) as f:
+            rules = json.load(f)
+        if not isinstance(rules, dict) or set(rules) - {"safe_tools", "safe_commands",
+                                                        "provider"}:
+            raise ValueError(
+                "rules file may only replace safe_tools, safe_commands, and provider")
+        for key, values in rules.items():
+            if key == "provider":
+                if values not in ("hosted", "cloudflare"):
+                    raise ValueError("invalid AGENT_STACK_PROVIDER")
+                continue
+            defaults = default_safe_tools if key == "safe_tools" else DEFAULT_SAFE_COMMANDS
+            if (not isinstance(values, list) or not all(isinstance(v, str) for v in values)
+                    or any(v not in defaults for v in values)):
+                raise ValueError(f"invalid {key} fast-path rules")
+    provider = _get_env_var(env, "PROVIDER") or rules.get("provider") or "hosted"
+    if provider not in ("hosted", "cloudflare"):
+        raise ValueError("invalid AGENT_STACK_PROVIDER")
     cfg = {
         "provider": provider,
         "model": _get_env_var(env, "MODEL",
@@ -144,21 +165,10 @@ def load_config(env=None, harness="claude", home=None):
                 "hosted: AGENT_STACK_API_KEY not set; see the setup-cloudflare skill "
                 "or run: ./tools/stack doctor"
             )
-    resolved_home = home if home is not None else env.get("HOME")
-    path = _get_env_var(env, "CONFIG") or os.path.join(
-        profiles.store_dir(home=resolved_home, harness=harness), "config.json"
-    )
-    if os.path.exists(path):
-        with open(path) as f:
-            rules = json.load(f)
-        if not isinstance(rules, dict) or set(rules) - {"safe_tools", "safe_commands"}:
-            raise ValueError("rules file may only replace safe_tools and safe_commands")
-        for key, values in rules.items():
-            defaults = default_safe_tools if key == "safe_tools" else DEFAULT_SAFE_COMMANDS
-            if (not isinstance(values, list) or not all(isinstance(v, str) for v in values)
-                    or any(v not in defaults for v in values)):
-                raise ValueError(f"invalid {key} fast-path rules")
-        cfg.update(rules)
+    if "safe_tools" in rules:
+        cfg["safe_tools"] = rules["safe_tools"]
+    if "safe_commands" in rules:
+        cfg["safe_commands"] = rules["safe_commands"]
     return cfg
 
 
