@@ -674,5 +674,25 @@ class TestStackInstallStatusUninstall(unittest.TestCase):
             self.assertTrue(codex_skills.is_symlink())
 
 
+class TestTreeDigest(unittest.TestCase):
+    def test_ignores_runtime_junk_but_tracks_file_content(self):
+        tree_digest = STACK_FUNCTIONS["tree_digest"]
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "plugin"
+            hook_dir = bundle / "hooks" / "adjudicator"
+            hook_dir.mkdir(parents=True)
+            (hook_dir / "adjudicate.py").write_text("print('ok')\n", encoding="utf-8")
+            baseline = tree_digest(bundle)
+
+            cache_dir = hook_dir / "__pycache__"
+            cache_dir.mkdir()
+            (cache_dir / "x.cpython-313.pyc").write_bytes(b"\x00compiled\x00")
+            (bundle / ".DS_Store").write_bytes(b"\x00\x00\x00\x01junk")
+            self.assertEqual(tree_digest(bundle), baseline)
+
+            (hook_dir / "adjudicate.py").write_text("print('changed')\n", encoding="utf-8")
+            self.assertNotEqual(tree_digest(bundle), baseline)
+
+
 if __name__ == "__main__":
     unittest.main()

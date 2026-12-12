@@ -396,11 +396,20 @@ def same_tree(left: Path, right: Path) -> bool:
                     and filecmp.cmp(left / p, right / p, shallow=False)) for p in left_paths)
 
 
+def digest_ignored(path: Path, root: Path) -> bool:
+    """Match COPY_IGNORE junk so runtime bytecode cannot invalidate bundle ownership."""
+    if path.name == ".DS_Store" or path.name.endswith(".pyc"):
+        return True
+    return any(part == "__pycache__" for part in path.relative_to(root).parts)
+
+
 def tree_digest(root: Path) -> str:
     if root.is_symlink() or not root.is_dir():
         raise RuntimeError(f"refusing to replace non-directory marketplace bundle {root}")
     digest = hashlib.sha256()
     for path in sorted(root.rglob("*")):
+        if digest_ignored(path, root):
+            continue
         if path.is_symlink():
             raise RuntimeError(f"refusing to replace marketplace bundle containing symlink {path}")
         relative = path.relative_to(root).as_posix().encode()
