@@ -70,8 +70,9 @@ class CodexIntentTests(unittest.TestCase):
 
 
 class CodexIntentResolutionTests(HomeTestCase):
-    def _run(self, payload, answers, dialog_result="deny"):
-        cfg = adjudicator.load_config(env={"JEV_API_KEY": "test"}, harness="codex", home=self.home)
+    def _run(self, payload, answers, dialog_result="deny", env=None):
+        cfg = adjudicator.load_config(
+            env={"JEV_API_KEY": "test", **(env or {})}, harness="codex", home=self.home)
         captured = []
 
         def post(body, _cfg):
@@ -108,6 +109,24 @@ class CodexIntentResolutionTests(HomeTestCase):
         self.assertNotIn("user_request", requests[0]["state"])
         self.assertEqual(requests[1]["state"]["user_request"], "install MCP server")
         self.assertIn("state.user_request", requests[1]["questions"]["verdict"]["instructions"])
+
+    def test_matching_intent_reask_under_cloudflare_envelope(self):
+        """Regression: the codex re-ask must unwrap the Cloudflare envelope, not KeyError."""
+        self._write_intent()
+        payload = {"session_id": "session-1", "turn_id": "turn-1",
+                   "tool_name": "Bash", "tool_input": {"command": "install"}}
+        ask = {"type": "choice", "choice": "human_ask", "confidence": 0.9}
+        result, requests = self._run(
+            payload, [ask, ask], dialog_result="allow",
+            env={"AGENT_STACK_PROVIDER": "cloudflare", "CLOUDFLARE_ACCOUNT_ID": "acc123",
+                 "CLOUDFLARE_API_TOKEN": "cf-token"})
+        self.assertEqual(result, {})
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(requests[0]["model"], "typesafe/jev")
+        self.assertNotIn("state", requests[0])  # wrapped, not top-level
+        self.assertEqual(requests[1]["input"]["state"]["user_request"], "install MCP server")
+        self.assertIn("state.user_request",
+                      requests[1]["input"]["questions"]["verdict"]["instructions"])
 
     def test_stale_intent_is_removed_and_dialog_failure_denies(self):
         path = self._write_intent(turn="old-turn")
