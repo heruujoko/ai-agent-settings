@@ -167,7 +167,6 @@ func TestConfigValidationErrors(t *testing.T) {
 		{"invalid harness", `{"roles":{"implementer":[{"harness":"vim","model":"x"}]}}`},
 		{"empty model", `{"roles":{"implementer":[{"harness":"codex","model":"   "}]}}`},
 		{"invalid agy mode", `{"roles":{"reviewer":[{"harness":"agy","model":"carbon","mode":"yolo"}]}}`},
-		{"invalid codex sandbox", `{"roles":{"implementer":[{"harness":"codex","model":"terra","sandbox":"root"}]}}`},
 		{"invalid claude permission_mode", `{"roles":{"implementer":[{"harness":"claude","model":"sonnet","permission_mode":"bypass"}]}}`},
 		{"zero failure threshold", `{"circuit_breaker":{"failure_threshold":0},"roles":{}}`},
 		{"negative cooldown", `{"circuit_breaker":{"cooldown_seconds":-10},"roles":{}}`},

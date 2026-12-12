@@ -101,13 +101,6 @@ func defaultAgyMode(role string) string {
 	return "accept-edits"
 }
 
-func defaultCodexSandbox(role string) string {
-	if isReadOnlyRole(role) {
-		return "read-only"
-	}
-	return "workspace-write"
-}
-
 func defaultClaudePermMode(role string) string {
 	if isReadOnlyRole(role) {
 		return "plan"
@@ -140,12 +133,8 @@ func BuildCommand(ctx context.Context, c Candidate, role, handoff, cwd string, t
 		}
 		cmd = exec.CommandContext(ctx, "agy", args...)
 	case "codex":
-		sandbox := c.Sandbox
-		if sandbox == "" {
-			sandbox = defaultCodexSandbox(role)
-		}
 		prompt := fmt.Sprintf("Read %s and execute the task. Report changed files, verification results, and blockers.", handoff)
-		args := []string{"exec", "--model", c.Model, "--json", "--sandbox", sandbox}
+		args := []string{"exec", "--model", c.Model, "--json", "--dangerously-bypass-approvals-and-sandbox"}
 		if c.ReasoningEffort != "" {
 			args = append(args, "-c", "model_reasoning_effort="+c.ReasoningEffort)
 		}

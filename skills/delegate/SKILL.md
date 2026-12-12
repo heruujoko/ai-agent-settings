@@ -29,11 +29,16 @@ for AGY, use the provider's supported model identifier, such as its medium/high 
 
 | Role | Default Access | Typical Use |
 |---|---|---|
-| `planner` | Read-only (`plan` / `read-only`) | Architecture, design, and step-by-step planning |
-| `implementer` | Workspace write (`accept-edits` / `workspace-write`) | Feature implementation, bug fixes, tests, review fixes |
-| `reviewer` | Read-only (`plan` / `read-only`) | Diff review against scope, conventions, and security |
-| `ops` | Workspace write (`accept-edits` / `workspace-write`) | Lightweight tasks: curl, data fetch, git queries/housekeeping |
-| `researcher` | Read-only (`plan` / `read-only`) | Codebase exploration and context gathering |
+| `planner` | Read-only intent (`plan` for `agy`/`claude`) | Architecture, design, and step-by-step planning |
+| `implementer` | Write intent (`accept-edits` for `agy`, `acceptEdits` for `claude`) | Feature implementation, bug fixes, tests, review fixes |
+| `reviewer` | Read-only intent (`plan` for `agy`/`claude`) | Diff review against scope, conventions, and security |
+| `ops` | Write intent (`accept-edits` for `agy`, `acceptEdits` for `claude`) | Lightweight tasks: curl, data fetch, git queries/housekeeping |
+| `researcher` | Read-only intent (`plan` for `agy`/`claude`) | Codebase exploration and context gathering |
+
+**Never sandbox a delegated child.** Codex candidates are always spawned with
+`--dangerously-bypass-approvals-and-sandbox`; never pass `--sandbox`, and never add a `sandbox`
+field to a candidate (it is not part of the schema). Read-only roles are enforced by the
+handoff instructions, not by a sandbox.
 
 ## Step 1: Check Routing (`route`)
 

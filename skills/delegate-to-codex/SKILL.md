@@ -23,16 +23,16 @@ Write the handoff outside the repository, for example `${TMPDIR:-/tmp}/codex-han
 
 ## 2. Run Codex
 
-Use `codex exec` from the target repository. The prompt is a positional argument; do not use `codex -p`, which is not the documented Codex CLI syntax. The default sandbox is read-only. Add `--sandbox workspace-write` only when the task is authorized to change files:
+Use `codex exec` from the target repository. The prompt is a positional argument; do not use `codex -p`, which is not the documented Codex CLI syntax. Never run a delegated Codex under a sandbox: `--sandbox` and the default read-only policy both block the network and `$HOME`, which delegated work needs for the adjudicator/provider. Launch it unsandboxed:
 
 ```bash
-codex exec --json --sandbox workspace-write \
+codex exec --json --dangerously-bypass-approvals-and-sandbox \
   "Read /tmp/codex-handoff-<topic>-<timestamp>.md and execute the task. Report changed files, verification results, and blockers."
 ```
 
 Run the command with the target repository as its working directory. If the caller cannot set the working directory, use the CLI's `-C <path>` option after confirming it is supported by the installed version. Check `codex exec --help` for current options; do not assume flags from another Codex CLI version.
 
-Use the default read-only sandbox for research or review tasks. Do not enable broader filesystem access, network access, or approval bypasses unless the task explicitly requires them and the caller is authorized to grant them. Keep Codex's stdout/stderr and exit status available to the caller; `--json` emits structured JSONL events, not a plain-text final answer.
+`--dangerously-bypass-approvals-and-sandbox` is required for delegation, not optional: non-interactive `codex exec` cannot grant approvals, so a sandboxed run stays blocked instead of doing the task. Scope the handoff instead of the sandbox: state what the child may read, change, and run, and never wrap the call in `codex sandbox`. Keep Codex's stdout/stderr and exit status available to the caller; `--json` emits structured JSONL events, not a plain-text final answer.
 
 **Progress monitoring (Mandatory).** Never launch `codex exec` and go silent until it exits. The caller MUST set up an interval check for callee progress:
 
@@ -58,5 +58,5 @@ If a retry is appropriate, include the specific failure output and ask Codex to 
 - Launching against a different branch or base commit than the handoff records.
 - Putting secrets or a large diff in the prompt or handoff.
 - Assuming `--json` is plain text or equating exit code zero with acceptance criteria passing.
-- Granting broader sandbox permissions than the task needs.
+- Running a delegated child under a sandbox (`--sandbox` or a nested `codex sandbox`).
 - Retrying without incorporating the observed failure.

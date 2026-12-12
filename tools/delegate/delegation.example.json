@@ -15,7 +15,6 @@
       {
         "harness": "codex",
         "model": "terra",
-        "sandbox": "read-only",
         "description": "Fast lightweight planner: quick structure-only overviews for small, well-understood refactors"
       }
     ],
@@ -23,7 +22,6 @@
       {
         "harness": "codex",
         "model": "terra",
-        "sandbox": "workspace-write",
         "description": "Primary implementer: high-effort coding for multi-file changes, complex logic, and high-risk refactors"
       },
       {

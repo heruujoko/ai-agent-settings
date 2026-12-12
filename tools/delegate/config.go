@@ -34,10 +34,6 @@ var (
 		"accept-edits": true,
 		"auto":         true,
 	}
-	allowedCodexSandboxes = map[string]bool{
-		"read-only":       true,
-		"workspace-write": true,
-	}
 	allowedClaudePermModes = map[string]bool{
 		"plan":        true,
 		"acceptEdits": true,
@@ -56,7 +52,6 @@ type Candidate struct {
 	Model           string `json:"model"`
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 	Mode            string `json:"mode,omitempty"`
-	Sandbox         string `json:"sandbox,omitempty"`
 	PermissionMode  string `json:"permission_mode,omitempty"`
 	SkipPermissions bool   `json:"skip_permissions,omitempty"`
 	Description     string `json:"description,omitempty"`
@@ -257,9 +252,6 @@ func ValidateCandidate(c Candidate) error {
 	}
 	if c.Mode != "" && !allowedAgyModes[c.Mode] {
 		return fmt.Errorf("invalid mode %q (allowed: plan, accept-edits, auto)", c.Mode)
-	}
-	if c.Sandbox != "" && !allowedCodexSandboxes[c.Sandbox] {
-		return fmt.Errorf("invalid sandbox %q (allowed: read-only, workspace-write)", c.Sandbox)
 	}
 	if c.PermissionMode != "" && !allowedClaudePermModes[c.PermissionMode] {
 		return fmt.Errorf("invalid permission_mode %q (allowed: plan, acceptEdits, default)", c.PermissionMode)

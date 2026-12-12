@@ -7,9 +7,9 @@ Use the same shell for the command blocks or carry the variable values forward.
 
 1. Inspect the session's direct `spawn_agent` tool or equivalent. Confirm it can
    inherit the exact model and share the current checkout with the configured
-   permissions. The example uses the normal `ops` workspace-write sandbox and
-   a task that only reads. If you cannot establish a match, report the missing
-   capability before reserving an attempt.
+   permissions. The example uses the `ops` role, which runs Codex unsandboxed,
+   and a task that only reads. If you cannot establish a match, report the
+   missing capability before reserving an attempt.
 2. Prepare a temporary config with a single candidate. Substitute the active
    inherited model if it differs from the tested GPT-6.2 Sol.
 
@@ -18,7 +18,7 @@ Use the same shell for the command blocks or carry the variable values forward.
    mkdir -p "$probe_dir/.codex/agent-stack"
    delegate_bin="$HOME/.codex/agent-stack/bin/agent-stack-delegate"
    cat > "$probe_dir/.codex/agent-stack/delegation.json" <<'JSON'
-   {"roles":{"ops":[{"harness":"codex","model":"gpt-6.2-sol","sandbox":"workspace-write"}]}}
+   {"roles":{"ops":[{"harness":"codex","model":"gpt-6.2-sol"}]}}
    JSON
 
    checkout=$(git rev-parse --show-toplevel)

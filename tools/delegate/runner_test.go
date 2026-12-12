@@ -97,11 +97,11 @@ func TestBuildCommandAllHarnesses(t *testing.T) {
 			},
 		},
 		{
-			name: "codex planner default read-only",
+			name: "codex planner unsandboxed",
 			cand: Candidate{Harness: "codex", Model: "terra"},
 			role: "planner",
 			wantArgs: []string{
-				"codex", "exec", "--model", "terra", "--json", "--sandbox", "read-only",
+				"codex", "exec", "--model", "terra", "--json", "--dangerously-bypass-approvals-and-sandbox",
 				"Read /tmp/h.md and execute the task. Report changed files, verification results, and blockers.",
 			},
 		},
@@ -116,11 +116,11 @@ func TestBuildCommandAllHarnesses(t *testing.T) {
 			},
 		},
 		{
-			name: "codex implementer default workspace-write",
+			name: "codex implementer unsandboxed",
 			cand: Candidate{Harness: "codex", Model: "terra"},
 			role: "implementer",
 			wantArgs: []string{
-				"codex", "exec", "--model", "terra", "--json", "--sandbox", "workspace-write",
+				"codex", "exec", "--model", "terra", "--json", "--dangerously-bypass-approvals-and-sandbox",
 				"Read /tmp/h.md and execute the task. Report changed files, verification results, and blockers.",
 			},
 		},

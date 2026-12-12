@@ -24,6 +24,31 @@ removes managed `agent-stack` files while preserving user master files and per-h
 The checkout contract (verify branch/HEAD, else `BLOCKED`) lives in `agents/*.md` and the
 skill set, so it ships to every session and device.
 
+### Sandbox policy — jev, agent-stack, and delegation
+
+**Never run `jev` or an agent-stack command inside a sandbox, and never let a delegated child
+run in one.** That covers the adjudicator hook (`plugin/hooks/adjudicator/adjudicator.py`,
+`--codex`, `--codex-permission`), `agent-stack-delegate`, `./tools/stack`, and anything else
+whose job is to reach the adjudicator/provider. These need the real network, `$HOME`,
+`~/.codex/agent-stack/`, and git; `codex sandbox`, `-s/--sandbox read-only|workspace-write`,
+and a nested sandboxed `codex exec` all block exactly that, so the command surfaces as a
+provider/permission failure instead of doing its work.
+
+- Invoke them with the sandbox off: `codex exec --dangerously-bypass-approvals-and-sandbox …`
+  (or the same call with `-s danger-full-access`). Never wrap them in `codex sandbox`.
+- **Delegation never uses a sandbox either.** `agent-stack-delegate` passes
+  `--dangerously-bypass-approvals-and-sandbox` to every Codex child and never `--sandbox`;
+  `delegation.json` has no per-role `sandbox` setting (a leftover key is ignored). Read-only
+  roles stay read-only by instruction in the handoff, not by a sandbox. Direct `codex exec`
+  delegation follows the same rule: never add `--sandbox`.
+- The hook inherits the Codex process environment: launch Codex with
+  `AGENT_STACK_PROVIDER=cloudflare` plus `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`
+  already exported. A sandbox or a missing provider env shows up as a blocked Git/goal
+  update, not as a task result.
+- Treat a sandbox-caused provider/permission block as an environment error: stop, report it,
+  and relaunch unsandboxed. Never downgrade to a no-network fallback or reword the failed
+  command.
+
 ### The 8-Step Delegation Model
 
 | Step | Who | How |
