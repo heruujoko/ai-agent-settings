@@ -11,7 +11,6 @@ from unittest.mock import patch
 
 from helpers import ADJUDICATOR_DIR, HomeTestCase
 import adjudicator
-import codex_ext
 
 
 SCRIPT = ADJUDICATOR_DIR / "codex_ext.py"
@@ -52,25 +51,8 @@ class CodexIntentTests(unittest.TestCase):
             saved = json.loads((Path(home) / ".codex/agent-stack/intent/s.json").read_text())
             self.assertEqual(saved["prompt"], "a\ufffdb")
 
-    def test_dialog_button_and_failure_mapping(self):
-        with patch.object(codex_ext.subprocess, "run", return_value=subprocess.CompletedProcess(
-                ["osascript"], 0, "button returned:Allow\n", "")) as run:
-            self.assertEqual(codex_ext.run_dialog("Title", ["line"]), "allow")
-            self.assertEqual(run.call_args.args[0][0], "osascript")
-            self.assertNotIn("Title", run.call_args.args[0][2])
-        for result in (
-            subprocess.CompletedProcess(["osascript"], 0, "button returned:Deny\n", ""),
-            subprocess.CompletedProcess(["osascript"], 0, "gave up:true\n", ""),
-            subprocess.CompletedProcess(["osascript"], 1, "", "error"),
-        ):
-            with patch.object(codex_ext.subprocess, "run", return_value=result):
-                self.assertEqual(codex_ext.run_dialog("Title", ["line"]), "deny")
-        with patch.object(codex_ext.subprocess, "run", side_effect=subprocess.TimeoutExpired("osascript", 125)):
-            self.assertEqual(codex_ext.run_dialog("Title", ["line"]), "deny")
-
-
 class CodexIntentResolutionTests(HomeTestCase):
-    def _run(self, payload, answers, dialog_result="deny", env=None):
+    def _run(self, payload, answers, env=None):
         cfg = adjudicator.load_config(
             env={"JEV_API_KEY": "test", **(env or {})}, harness="codex", home=self.home)
         captured = []
@@ -87,7 +69,6 @@ class CodexIntentResolutionTests(HomeTestCase):
                 patch.object(adjudicator.sys, "stdin", io.StringIO(json.dumps(payload))), \
                 patch.object(adjudicator, "load_config", return_value=cfg), \
                 patch.object(adjudicator, "real_post", side_effect=post), \
-                patch.object(adjudicator, "codex_ask_dialog", return_value=dialog_result), \
                 contextlib.redirect_stdout(output):
             adjudicator.main()
         return json.loads(output.getvalue()), captured
@@ -98,13 +79,17 @@ class CodexIntentResolutionTests(HomeTestCase):
         path.write_text(json.dumps({"turn_id": turn, "prompt": prompt}))
         return path
 
-    def test_matching_intent_reasks_jev_and_allow_dialog_allows_once(self):
+    def test_matching_intent_reasks_jev_then_directive_denies(self):
         self._write_intent()
         payload = {"session_id": "session-1", "turn_id": "turn-1",
                    "tool_name": "Bash", "tool_input": {"command": "install"}}
         ask = {"type": "choice", "choice": "human_ask", "confidence": 0.9}
-        result, requests = self._run(payload, [ask, ask], dialog_result="allow")
-        self.assertEqual(result, {})
+        result, requests = self._run(payload, [ask, ask])
+        self.assertEqual(result["hookSpecificOutput"]["hookEventName"], "PreToolUse")
+        self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+        reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("Ask the user in chat to confirm this exact tool call", reason)
+        self.assertIn("Bash", reason)
         self.assertEqual(len(requests), 2)
         self.assertNotIn("user_request", requests[0]["state"])
         self.assertEqual(requests[1]["state"]["user_request"], "install MCP server")
@@ -117,10 +102,13 @@ class CodexIntentResolutionTests(HomeTestCase):
                    "tool_name": "Bash", "tool_input": {"command": "install"}}
         ask = {"type": "choice", "choice": "human_ask", "confidence": 0.9}
         result, requests = self._run(
-            payload, [ask, ask], dialog_result="allow",
+            payload, [ask, ask],
             env={"AGENT_STACK_PROVIDER": "cloudflare", "CLOUDFLARE_ACCOUNT_ID": "acc123",
                  "CLOUDFLARE_API_TOKEN": "cf-token"})
-        self.assertEqual(result, {})
+        self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+        reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("Ask the user in chat to confirm this exact tool call", reason)
+        self.assertIn("Bash", reason)
         self.assertEqual(len(requests), 2)
         self.assertEqual(requests[0]["model"], "typesafe/jev")
         self.assertNotIn("state", requests[0])  # wrapped, not top-level
@@ -128,30 +116,32 @@ class CodexIntentResolutionTests(HomeTestCase):
         self.assertIn("state.user_request",
                       requests[1]["input"]["questions"]["verdict"]["instructions"])
 
-    def test_stale_intent_is_removed_and_dialog_failure_denies(self):
+    def test_stale_intent_is_removed_and_directive_denies(self):
         path = self._write_intent(turn="old-turn")
         payload = {"session_id": "session-1", "turn_id": "new-turn",
                    "tool_name": "Bash", "tool_input": {"command": "install"}}
         ask = {"type": "choice", "choice": "human_ask", "confidence": 0.9}
-        result, requests = self._run(payload, [ask], dialog_result="deny")
+        result, requests = self._run(payload, [ask])
         self.assertEqual(len(requests), 1)
         self.assertFalse(path.exists())
         self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
-        self.assertIn("approval dialog", result["hookSpecificOutput"]["permissionDecisionReason"])
+        reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("Ask the user in chat to confirm this exact tool call", reason)
+        self.assertNotIn("approval dialog", reason)
 
-    def test_rejected_verdict_and_provider_error_never_show_dialog(self):
+    def test_rejected_verdict_and_provider_error_do_not_reask(self):
         payload = {"session_id": "session-1", "turn_id": "turn-1",
                    "tool_name": "Bash", "tool_input": {"command": "install"}}
         self._write_intent()
         rejected = {"type": "choice", "choice": "rejected", "confidence": 0.95}
-        with patch.object(adjudicator, "codex_ask_dialog") as dialog:
-            result, requests = self._run(payload, [rejected])
-            self.assertEqual(len(requests), 1)
-            dialog.assert_not_called()
-        with patch.object(adjudicator, "codex_ask_dialog") as dialog:
-            result, _ = self._run(payload, [OSError("provider unavailable")])
-            self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
-            dialog.assert_not_called()
+        result, requests = self._run(payload, [rejected])
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("rejected", result["hookSpecificOutput"]["permissionDecisionReason"])
+        result, _ = self._run(payload, [OSError("provider unavailable")])
+        self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("agent-stack unavailable",
+                      result["hookSpecificOutput"]["permissionDecisionReason"])
 
 
 if __name__ == "__main__":

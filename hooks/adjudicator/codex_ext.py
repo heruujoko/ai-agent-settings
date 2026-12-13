@@ -1,25 +1,15 @@
 #!/usr/bin/env python3
-"""Codex-only prompt intent capture and one-time approval dialog helpers."""
+"""Codex-only prompt intent capture helpers."""
 import argparse
 import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 import tempfile
 
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9._:-]{1,128}\Z")
-APPLE_SCRIPT = '''on run argv
-    try
-        set result to display dialog (item 2 of argv) with title (item 1 of argv) buttons {"Deny", "Allow"} default button "Deny" giving up after 120
-        if gave up of result then return "deny"
-        return button returned of result
-    on error number -128
-        return "deny"
-    end try
-end run'''
 
 
 def _stdin_json():
@@ -90,42 +80,16 @@ def clear_intent(session_id, home=None):
         pass
 
 
-def run_dialog(title, lines, home=None):
-    """Return allow only for an explicit Allow button response."""
-    try:
-        message = "\n".join(str(line) for line in lines)
-        result = subprocess.run(
-            ["osascript", "-e", APPLE_SCRIPT, str(title)[:200], message[:2000]],
-            capture_output=True, text=True, timeout=125, check=False,
-        )
-        if result.returncode == 0 and result.stdout.strip() in ("Allow", "button returned:Allow"):
-            return "allow"
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return "deny"
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--user-prompt", action="store_true")
-    group.add_argument("--ask-dialog", action="store_true")
+    parser.add_argument("--user-prompt", action="store_true", required=True)
     args = parser.parse_args(argv)
     try:
         data = _stdin_json()
-        if args.user_prompt:
-            capture_user_prompt(data)
-            return 0
-        if not isinstance(data, dict) or not isinstance(data.get("title"), str) \
-                or not isinstance(data.get("lines"), list):
-            raise ValueError("invalid dialog request")
-        print(run_dialog(data["title"], data["lines"]))
+        capture_user_prompt(data)
         return 0
     except Exception as exc:
-        print(f"agent-stack: Codex intent/approval {type(exc).__name__}", file=sys.stderr)
-        if args.ask_dialog:
-            print("deny")
-            return 0
+        print(f"agent-stack: Codex intent capture {type(exc).__name__}", file=sys.stderr)
         return 1
 
 
