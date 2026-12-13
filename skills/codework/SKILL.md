@@ -91,6 +91,29 @@ Main reviews the exact diff and reruns the check before reporting. No design doc
 file, or full 8-step ceremony. Report each criterion as passed, failed, or unverified
 with evidence or reason, and disclose unmet definition-of-done checks. Then stop.
 
+**NEVER take the short path without a written plan first ("no shortpath without
+planning").** The SHORT lane is a shortcut for delegation ceremony, not for design. Before
+dispatching anything, main produces a written plan — a scoped inline plan for genuinely
+small changes, a full design doc + implementation plan under `docs/plans/` for anything
+multi-step — and the plan must survive grilling before execution:
+
+1. **Plan first, always.** Write down scope (files/functions), acceptance criteria with
+   verification methods, route, and ordered steps with `Files / Action / Verify` per step.
+   If the change is more than a one-file mechanical edit, follow the `brainstorming`
+   checklist (context → clarifying questions → 2–3 approaches with trade-offs → design
+   doc approved by the user → `writing-plans`) instead of an inline plan.
+2. **Grill the plan before execution.** Attack it like a hostile reviewer before a
+   single edit: the "mattpocock grill" — for every step demand the concrete file, the
+   exact edit, the command that verifies it, and the failure scenario if it's wrong.
+   Kill every step that cannot answer "what breaks if this is skipped?" Drop steps that
+   cannot name their verification. Question every assumption the plan rests on; replace
+   [INFERENCE] with evidence or mark the step blocked. The plan that survives is the one
+   that gets dispatched — if the plan cannot survive the grill, the work goes back to
+   brainstorming, never to improvisation at the keyboard.
+3. **Do not re-route to skip planning.** Discovering mid-flight that the task is bigger
+   than planned does not authorize skipping the gate; stop, plan the rest, grill it, then
+   continue. The only exception is an explicit user instruction to proceed unplanned.
+
 Ambiguity about *requirements* justifies the full flow. Ambiguity about *implementation*
 does not — read the code.
 
@@ -258,6 +281,10 @@ Only after Step 0 routes to **FULL FLOW**.
 1. Announce: *"Starting the codework flow. Let's begin with understanding what we're building."*
 2. **Consult the wiki first:** Read `/Users/herujokoutomo/Code/wiki/llm-wiki/index.md` to find relevant prior work, patterns, or decisions that might inform this task.
 3. Invoke the `brainstorming` skill and the planning engineering skills before the back-and-forth:
+   - `brainstorming` — follow its HARD-GATE: no code, no scaffolding, no implementation action
+     until a design is presented and approved, for every project regardless of perceived
+     simplicity; one question at a time, 2–3 approaches with trade-offs before settling,
+     YAGNI ruthlessly
    - `educate-me` (hypothesis before approach)
    - `feature-maze` (fit with the larger system)
    - `observability-by-design` (how will this look when it fails?)
@@ -304,6 +331,10 @@ Only after Step 0 routes to **FULL FLOW**.
 3. Flag risks, out-of-scope items, and prerequisites.
 4. Include or reference the current task contract, mapping each acceptance criterion to its verification method and expected evidence.
 5. Save to `docs/plans/YYYY-MM-DD-<topic>-plan.md` and get user confirmation before executing.
+
+Planning tools: draft the implementation plan with the `writing-plans` skill (the
+`brainstorming` terminal step) and keep the no-shortpath gate from Step 0 in force: no
+plan, no dispatch; the plan must survive grilling (Step 0, item 2) before Step 5 starts.
 
 ---
 

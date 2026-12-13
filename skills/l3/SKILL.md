@@ -37,6 +37,8 @@ Every time you would otherwise ask the user, instead:
    | high | **Adjudicator check** (below). |
    | critical | Stop and ask (use `presenting-options`). |
 
+Codex does not install the jev PreToolUse hook: on codex there is never a hook verdict, so every high-risk decision takes the human_ask path (stop and ask).
+
 **Adjudicator (jev) check.** The `agent-stack` plugin adjudicates tool calls via a PreToolUse hook
 (`allowed` / `rejected` / `human_ask`). For a high-risk decision, frame it as the concrete
 tool call it would require and attempt it (or the safest sub-step of it):

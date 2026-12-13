@@ -28,7 +28,7 @@ skill set, so it ships to every session and device.
 
 **Never run `jev` or an agent-stack command inside a sandbox, and never let a delegated child
 run in one.** That covers the adjudicator hook (`plugin/hooks/adjudicator/adjudicator.py`,
-`--codex`, `--codex-permission`), `agent-stack-delegate`, `./tools/stack`, and anything else
+registered on claude/omp/agy, not codex), `agent-stack-delegate`, `./tools/stack`, and anything else
 whose job is to reach the adjudicator/provider. These need the real network, `$HOME`,
 `~/.codex/agent-stack/`, and git; `codex sandbox`, `-s/--sandbox read-only|workspace-write`,
 and a nested sandboxed `codex exec` all block exactly that, so the command surfaces as a
