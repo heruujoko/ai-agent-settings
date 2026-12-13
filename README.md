@@ -142,25 +142,12 @@ does not install them. `--skip-plugin-cli` retains the legacy direct-skill insta
 
 - Copies each skill into `~/.codex/skills/<name>/` (preserving `~/.codex/skills/.system/`), roles to `~/.codex/agents/`, and the compiled binary to `~/.codex/agent-stack/bin/agent-stack-delegate`.
 - Copies `AGENTS.md` to `~/.codex/AGENTS.md` only if missing.
-- The Codex installer registers user-level jev hooks in `~/.codex/hooks.json`,
-  preserving other user hooks. Review and trust the hooks
-  in Codex using `/hooks` before relying on it. Codex cannot request approval
-  from a `PreToolUse` hook, so jev's ask verdicts and provider errors block the
-  tool call with a reason. On an ask verdict the hook first re-asks jev with
-  the user's current request (captured from chat via the `--user-prompt`
-  intent hook); if jev still cannot decide, the block reason directs the model
-  to ask the user in chat to confirm the exact tool call, and the user's
-  approval in chat drives a fresh jev verdict on retry.
-- Its Codex `PermissionRequest` hook also evaluates approval requests. Codex
-  sends even locally safe tools and commands to jev. A jev rejection denies the
-  request. Codex does not identify the exact grant scope in the documented
-  request payload, so allows, asks and provider failures leave the normal
-  approval prompt in charge.
-  A `PreToolUse` denial happens first, so it cannot trigger that prompt.
+- Codex installs no jev hooks: its hook interface cannot surface human approval,
+  so a blocked ask would dead-end. Install removes previously registered
+  agent-stack hooks from `~/.codex/hooks.json` and reports any remaining inline
+  hooks in `~/.codex/config.toml` with instructions to remove them using `/hooks`.
 - When `~/.codex/config.toml` exists, detecting inline hooks requires Python
   3.11 or newer, or the `tomli` package on older Python versions.
-- The `--skip-plugin-cli` installation path installs skills without registering
-  the Codex user hooks.
 - Optional routing & adjudicator config (isolated to `~/.codex/agent-stack/`):
   ```bash
   mkdir -p ~/.codex/agent-stack

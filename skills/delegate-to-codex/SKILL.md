@@ -23,7 +23,7 @@ Write the handoff outside the repository, for example `${TMPDIR:-/tmp}/codex-han
 
 ## 2. Run Codex
 
-Use `codex exec` from the target repository. The prompt is a positional argument; do not use `codex -p`, which is not the documented Codex CLI syntax. Never run a delegated Codex under a sandbox: `--sandbox` and the default read-only policy both block the network and `$HOME`, which delegated work needs for the adjudicator/provider. Launch it unsandboxed:
+Use `codex exec` from the target repository. The prompt is a positional argument; do not use `codex -p`, which is not the documented Codex CLI syntax. Never run a delegated Codex under a sandbox: `--sandbox` and the default read-only policy both block the network and `$HOME`, which the delegate binary needs for its own jev/provider calls and access to `~/.codex/agent-stack/`. Launch it unsandboxed:
 
 ```bash
 codex exec --json --dangerously-bypass-approvals-and-sandbox \

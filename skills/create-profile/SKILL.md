@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Create evaluation profile
 
+The Codex profile store is inert: no jev hook installed on Codex reads it.
+
 Profiles provide workflow context, not authorization or security exemptions. Never collect secrets or turn requests to bypass scrutiny into profile instructions. Custom context is sent to the configured Jev provider on evaluated calls. `ask_before` is model guidance, not a guarantee of an interactive prompt; native matching permissions can resolve eligible asks.
 
 ## Interview

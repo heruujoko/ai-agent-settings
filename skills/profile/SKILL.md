@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Switch evaluation profile
 
+The Codex profile store is inert: no jev hook installed on Codex reads it.
+
 Show or change the active evaluation profile. Changes apply globally to all subsequent agent-stack evaluations without restart.
 
 ## Commands
@@ -70,7 +72,7 @@ Output: JSON with `active` field confirming the switch.
 ## Notes
 
 - The switch applies globally to all agent-stack sessions for that harness; no restart needed.
-- The next evaluation reads the updated profile from `~/.claude/agent-stack/profiles.json` (Claude Code), `~/.gemini/agent-stack/profiles.json` (Antigravity), or `~/.codex/agent-stack/profiles.json` (Codex).
+- The next evaluation reads the updated profile from `~/.claude/agent-stack/profiles.json` (Claude Code), `~/.gemini/agent-stack/profiles.json` (Antigravity), or `~/.codex/agent-stack/profiles.json` (Codex, inert without a hook).
 - If the profile file is corrupted, agent-stack asks the human (fail-to-human).
 - Custom profiles must be created separately via the `create-profile` skill.
 - Pass only a validated profile slug as `NAME`, quoted as a single argument; never execute user text as shell source.

@@ -92,15 +92,9 @@ lines were not added; go back to Step 2.
 From the plugin repository, you can also run `./tools/stack doctor`; the Python
 check above remains the portable fallback when the repository is not available.
 
-For Codex, open `/hooks` in the new session. Check that the user-level
-agent-stack `PreToolUse` and `PermissionRequest` hooks are listed, and review
-and trust their current definitions before relying on them. A direct smoke
-test of the Python script does not establish that Codex loaded its hooks.
-The hook inherits the Codex process environment; a separate terminal showing
-the variables are set does not prove that an existing Codex process has them.
-If the hooks are absent, run `./tools/stack status --harness codex` and reinstall
-with `./tools/stack install --harness codex`, then restart Codex and check again.
-Installer status alone does not prove the hooks are trusted or active.
+Codex install does not register the jev hook, so there is nothing to trust in
+`/hooks`. The provider environment variables are still needed for
+`agent-stack-delegate` routing (`route`).
 
 If the variables are `set` in the *current* session but the user skipped the
 profile edit, warn: **a new terminal will not inherit them** — persistence
