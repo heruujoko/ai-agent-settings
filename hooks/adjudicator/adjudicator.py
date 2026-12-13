@@ -2,9 +2,11 @@
 """PreToolUse hook: ask a jev decide endpoint to verdict each tool call.
 
 Outputs classic control JSON, native verdict JSON for Claude and OMP, and
-Antigravity PreToolUse JSON under --agy. Codex uses hookSpecificOutput and
-denies asks and errors because its PreToolUse hook does not support ask.
-Codex PermissionRequest emits a decision only for an actual jev verdict.
+Antigravity PreToolUse JSON under --agy. Codex uses hookSpecificOutput; a
+human ask first triggers one intent-aware re-ask with the user's request,
+then a denial that directs the model to ask the user in chat for approval
+(no GUI dialog). Codex PermissionRequest emits a decision only for an
+actual jev verdict.
 """
 import json
 import math
@@ -282,7 +284,8 @@ def evaluate_native(payload, cfg, post, profile=None, harness="claude", home=Non
 
 
 def _codex_ask_resolution(payload, cfg, answer, post, home=None):
-    """Codex-only ask resolution: one intent-aware re-ask, then a dialog.
+    """Codex-only ask resolution: one intent-aware re-ask, then a
+    chat-directive denial.
 
     Returns a decision, or None to keep the plain jev outcome.
     """
@@ -291,7 +294,7 @@ def _codex_ask_resolution(payload, cfg, answer, post, home=None):
     below_threshold = (type(confidence) in (int, float) and math.isfinite(confidence)
                        and confidence < cfg["min_confidence"])
     if choice == "rejected" or (choice == "allowed" and not below_threshold):
-        return None  # explicit rejected: never dialog, never re-ask
+        return None  # explicit verdict: never re-ask
     if choice not in ("human_ask", "allowed") and not below_threshold:
         return None
     session_id = payload.get("session_id", "")
@@ -319,22 +322,13 @@ def _codex_ask_resolution(payload, cfg, answer, post, home=None):
             decision = map_answer(answer, cfg["min_confidence"])
             if decision in ("allow", "deny"):
                 return decision, f"jev: {re_choice} (confidence {re_confidence}) after user request"
-    dialog = codex_ask_dialog(payload, answer, home=home)
-    if dialog == "allow":
-        return "allow", "one-time human approval dialog"
-    return "deny", "denied or unavailable approval dialog"
+    tool_name = payload.get("tool_name", "")
+    return "deny", (
+        f"agent-stack: jev requested human approval for this exact {tool_name} "
+        "call. Ask the user in chat to confirm this exact tool call, and wait "
+        "for explicit user approval before retrying it."
+    )
 
-def codex_ask_dialog(payload, answer, home=None):
-    choice = answer.get("choice")
-    confidence = answer.get("confidence")
-    lines = [
-        f"tool: {payload.get('tool_name', '')}",
-        f"input: {json.dumps(payload.get('tool_input', {}), default=str, ensure_ascii=False)[:500]}",
-        f"cwd: {payload.get('cwd', '')}",
-        f"jev: {choice} (confidence {confidence})",
-    ]
-    data = codex_ext.run_dialog("agent-stack approval", lines, home=home)
-    return data
 
 def evaluate(payload, cfg, post, profile=None, harness="claude", home=None):
     """Classic hook contract: (permissionDecision, reason)."""

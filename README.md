@@ -146,7 +146,11 @@ does not install them. `--skip-plugin-cli` retains the legacy direct-skill insta
   preserving other user hooks. Review and trust the hooks
   in Codex using `/hooks` before relying on it. Codex cannot request approval
   from a `PreToolUse` hook, so jev's ask verdicts and provider errors block the
-  tool call with a reason. A blocked call requires a new decision before retrying.
+  tool call with a reason. On an ask verdict the hook first re-asks jev with
+  the user's current request (captured from chat via the `--user-prompt`
+  intent hook); if jev still cannot decide, the block reason directs the model
+  to ask the user in chat to confirm the exact tool call, and the user's
+  approval in chat drives a fresh jev verdict on retry.
 - Its Codex `PermissionRequest` hook also evaluates approval requests. Codex
   sends even locally safe tools and commands to jev. A jev rejection denies the
   request. Codex does not identify the exact grant scope in the documented
