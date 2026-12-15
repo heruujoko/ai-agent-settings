@@ -222,6 +222,9 @@ class TestStackBuild(unittest.TestCase):
 
             # Executable compiled agent-stack-delegate binary in all 4 bundles
             for bundle_name in ("agy", "claude", "codex", "omp"):
+                skill = dist / bundle_name / "skills" / "switch-adjudicator-model"
+                self.assertTrue((skill / "SKILL.md").is_file())
+                self.assertTrue((skill / "switch_model.py").is_file())
                 bin_path = dist / bundle_name / "bin" / "agent-stack-delegate"
                 self.assertTrue(bin_path.is_file(), f"missing binary in {bundle_name}")
                 self.assertFalse(bin_path.is_symlink(), f"binary must not be symlink in {bundle_name}")

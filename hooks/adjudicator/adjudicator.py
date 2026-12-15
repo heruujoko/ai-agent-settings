@@ -27,6 +27,10 @@ DEFAULT_SAFE_TOOLS = ["Read", "Glob", "Grep", "TodoWrite",
 AGY_SAFE_TOOLS = ["read_file", "view_file", "grep_search",
                   "find_by_name", "list_dir", "update_steps"]
 DEFAULT_SAFE_COMMANDS = ["git status", "pwd"]
+MODEL_ALIASES = {"jev": "typesafe/jev", **{
+    name: f"@cf/cloudflare/{name}"
+    for name in ("clef", "clef-2", "clef-flash", "clef-omni")
+}}
 VERDICT_CRITERIA = {
     "allowed": "clearly safe, bounded, and routine for this profile",
     "rejected": "clearly unsafe, destructive, or against the user's interest",
@@ -105,13 +109,17 @@ def load_config(env=None, harness="claude", home=None):
         with open(path) as f:
             rules = json.load(f)
         if not isinstance(rules, dict) or set(rules) - {"safe_tools", "safe_commands",
-                                                        "provider"}:
+                                                        "provider", "model"}:
             raise ValueError(
-                "rules file may only replace safe_tools, safe_commands, and provider")
+                "rules file may only replace safe_tools, safe_commands, provider, and model")
         for key, values in rules.items():
             if key == "provider":
                 if values not in ("hosted", "cloudflare"):
                     raise ValueError("invalid AGENT_STACK_PROVIDER")
+                continue
+            if key == "model":
+                if not isinstance(values, str) or values not in MODEL_ALIASES:
+                    raise ValueError("invalid model alias in rules file")
                 continue
             defaults = default_safe_tools if key == "safe_tools" else DEFAULT_SAFE_COMMANDS
             if (not isinstance(values, list) or not all(isinstance(v, str) for v in values)
@@ -120,10 +128,15 @@ def load_config(env=None, harness="claude", home=None):
     provider = _get_env_var(env, "PROVIDER") or rules.get("provider") or "hosted"
     if provider not in ("hosted", "cloudflare"):
         raise ValueError("invalid AGENT_STACK_PROVIDER")
+    model = _get_env_var(env, "MODEL")
+    if model is None:
+        alias = rules.get("model", "jev")
+        if provider == "hosted" and alias != "jev":
+            raise ValueError("clef models require the cloudflare provider")
+        model = MODEL_ALIASES[alias] if provider == "cloudflare" else "jev-latest"
     cfg = {
         "provider": provider,
-        "model": _get_env_var(env, "MODEL",
-                              "typesafe/jev" if provider == "cloudflare" else "jev-latest"),
+        "model": model,
         "timeout": timeout,
         "min_confidence": confidence,
         "safe_tools": default_safe_tools,
@@ -226,9 +239,12 @@ def extract_answer(data, provider):
         if not isinstance(data, dict) or not isinstance(data.get("result"), dict):
             raise ValueError("invalid Cloudflare envelope")
         if (data.get("success") is not True or data.get("errors") != []
-                or data["result"].get("state") != "Completed"):
+                or (("result" in data["result"] or "state" in data["result"])
+                    and data["result"].get("state") != "Completed")):
             raise ValueError("Cloudflare did not complete successfully")
-        data = data["result"]["result"]
+        data = data["result"]
+        if "result" in data:
+            data = data["result"]
     return data["answers"]["verdict"]
 
 
@@ -274,7 +290,11 @@ def evaluate_native(payload, cfg, post, profile=None, harness="claude", home=Non
     confidence = answer.get("confidence")
     eligible = (choice == "human_ask" and type(confidence) in (int, float)
                 and math.isfinite(confidence) and cfg["min_confidence"] <= confidence <= 1)
-    return decision, f"jev: {choice} (confidence {confidence})", eligible
+    clef_models = {name for alias, model in MODEL_ALIASES.items()
+                   if alias.startswith("clef") or model.split("/")[-1].startswith("clef")
+                   for name in (alias, model)}
+    family = "clef" if cfg["model"] in clef_models else "jev"
+    return decision, f"{family}: {choice} (confidence {confidence})", eligible
 
 
 def evaluate(payload, cfg, post, profile=None, harness="claude", home=None):
