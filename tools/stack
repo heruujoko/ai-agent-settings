@@ -107,6 +107,10 @@ def build_claude(out_dir: Path, delegate_bin: Path | None = None) -> Path:
         dest / "hooks" / "agent-launch-guard.py",
     )
     copy_file_clean(
+        REPO_ROOT / "hooks" / "pr-ops-main-guard.py",
+        dest / "hooks" / "pr-ops-main-guard.py",
+    )
+    copy_file_clean(
         REPO_ROOT / "hooks" / "agent-stack-wiring-hook.py",
         dest / "hooks" / "agent-stack-wiring-hook.py",
     )

@@ -197,6 +197,7 @@ class TestStackBuild(unittest.TestCase):
             self.assertTrue((claude / "hooks" / "hooks.json").is_file())
             self.assertTrue((claude / "hooks" / "register.ts").is_file())
             self.assertTrue((claude / "hooks" / "agent-launch-guard.py").is_file())
+            self.assertTrue((claude / "hooks" / "pr-ops-main-guard.py").is_file())
             self.assertTrue((claude / "hooks" / "agent-stack-wiring-hook.py").is_file())
             self.assertTrue((claude / "hooks" / "adjudicator" / "adjudicator.py").is_file())
             self.assertTrue((claude / "skills" / "atomic-change" / "SKILL.md").is_file())
