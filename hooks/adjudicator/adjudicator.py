@@ -128,7 +128,7 @@ def load_config(env=None, harness="claude", home=None):
     provider = _get_env_var(env, "PROVIDER") or rules.get("provider") or "hosted"
     if provider not in ("hosted", "cloudflare"):
         raise ValueError("invalid AGENT_STACK_PROVIDER")
-    model = _get_env_var(env, "MODEL")
+    model = _get_env_var(env, "MODEL") or None
     if model is None:
         alias = rules.get("model", "jev")
         if provider == "hosted" and alias != "jev":
@@ -290,10 +290,7 @@ def evaluate_native(payload, cfg, post, profile=None, harness="claude", home=Non
     confidence = answer.get("confidence")
     eligible = (choice == "human_ask" and type(confidence) in (int, float)
                 and math.isfinite(confidence) and cfg["min_confidence"] <= confidence <= 1)
-    clef_models = {name for alias, model in MODEL_ALIASES.items()
-                   if alias.startswith("clef") or model.split("/")[-1].startswith("clef")
-                   for name in (alias, model)}
-    family = "clef" if cfg["model"] in clef_models else "jev"
+    family = "clef" if cfg["model"].split("/")[-1].startswith("clef") else "jev"
     return decision, f"{family}: {choice} (confidence {confidence})", eligible
 
 

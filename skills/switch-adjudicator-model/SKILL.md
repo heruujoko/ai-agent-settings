@@ -13,3 +13,4 @@ Run `python3 <skill-directory>/switch_model.py --status`, then run
 The script updates installed Claude, OMP, and Gemini harness configuration.
 Clef requires the Cloudflare provider. `AGENT_STACK_MODEL`, when set, overrides
 the saved choice; the script warns about that override without displaying it.
+Clef needs `"provider": "cloudflare"` saved in each harness `config.json`.

@@ -68,9 +68,10 @@ def main():
                     model = "invalid model alias"
                 print(f"{name}: {model}")
                 continue
-            provider = os.environ.get("AGENT_STACK_PROVIDER") or data.get("provider") or "hosted"
-            if args.alias != "jev" and provider != "cloudflare":
-                print(f"Warning: {name} provider is not cloudflare; clef requires cloudflare.",
+            if args.alias != "jev" and data.get("provider") != "cloudflare":
+                print(f'Warning: {name} config.json has no "provider": "cloudflare"; '
+                      'clef needs it saved there (AGENT_STACK_PROVIDER in the environment '
+                      'only applies to sessions that export it).',
                       file=sys.stderr)
             data["model"] = args.alias
             write_config(store, config, data)

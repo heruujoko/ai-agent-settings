@@ -48,6 +48,13 @@ class ClefTests(HomeTestCase):
             with self.subTest(envelope=envelope), self.assertRaises(ValueError):
                 extract_answer(envelope, 'cloudflare')
 
+    def test_empty_model_override_uses_saved_model_and_provider(self):
+        with self.assertRaisesRegex(ValueError, 'clef models require the cloudflare provider'):
+            self.config({'model': 'clef'}, {'AGENT_STACK_MODEL': ''})
+        cfg = self.config({'model': 'clef', 'provider': 'cloudflare'},
+                          {'AGENT_STACK_MODEL': '', 'CLOUDFLARE_ACCOUNT_ID': 'test'})
+        self.assertEqual(cfg['model'], '@cf/cloudflare/clef')
+
     def test_reason_identifies_model_family(self):
         cfg = self.config({'model': 'clef-2'}, {'AGENT_STACK_PROVIDER': 'cloudflare',
                           'CLOUDFLARE_ACCOUNT_ID': 'test', 'CLOUDFLARE_API_TOKEN': 'token'})
@@ -61,7 +68,8 @@ class ClefTests(HomeTestCase):
                           'CLOUDFLARE_ACCOUNT_ID': 'test', 'CLOUDFLARE_API_TOKEN': 'token'})
         answer = {'type': 'choice', 'choice': 'allowed', 'confidence': 0.9}
         with patch.dict(MODEL_ALIASES, {'clef-future': '@cf/cloudflare/clef-future'}):
-            for model in ('clef-future', '@cf/cloudflare/clef-future', '@cf/cloudflare/clef-2'):
+            for model in ('clef-future', '@cf/cloudflare/clef-future', '@cf/cloudflare/clef-2',
+                          '@cf/cloudflare/clef-3'):
                 with self.subTest(model=model):
                     cfg['model'] = model
                     _, reason = evaluate({'tool_name': 'Write', 'tool_input': {}}, cfg,
@@ -88,6 +96,22 @@ class SwitchModelTests(HomeTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('AGENT_STACK_CONFIG', result.stderr)
         self.assertNotIn('private-path', result.stdout + result.stderr)
+
+    def test_clef_warning_depends_on_saved_provider(self):
+        store = Path(self.home) / '.claude/agent-stack'
+        store.mkdir(parents=True)
+        config = store / 'config.json'
+        config.write_text('{}')
+        result = self.run_switch('clef', extra={'AGENT_STACK_PROVIDER': 'cloudflare'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Warning: claude config.json has no "provider": "cloudflare"; '
+                      'clef needs it saved there (AGENT_STACK_PROVIDER in the environment '
+                      'only applies to sessions that export it).', result.stderr)
+        self.assertEqual(json.loads(config.read_text()), {'model': 'clef'})
+        config.write_text(json.dumps({'provider': 'cloudflare'}))
+        result = self.run_switch('clef')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('Warning:', result.stderr)
 
     def test_existing_config_mode_is_preserved(self):
         store = Path(self.home) / '.claude/agent-stack'
