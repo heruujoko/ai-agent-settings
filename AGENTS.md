@@ -61,7 +61,7 @@ provider/permission failure instead of doing its work.
 | 4. Plan | **main** (you) | Break design into implementation steps directly |
 | 5. Execute | delegate | Cross-harness via `agent-stack-delegate --role implementer` if configured in `~/.<orchestrator>/agent-stack/delegation.json`, otherwise native `code-executor` on the shared checkout; editing agents run sequentially |
 | 6. Self Review | **main** (or configured `reviewer`) | Main owns the final review decision and verification; may run a configured `reviewer` target (e.g. `agy/carbon`) via `agent-stack-delegate --role reviewer`, otherwise reviews directly in main |
-| 7. Git Actions | **main** (you) | Create PR, add labels, merge if ready |
+| 7. Git Actions | **main** decides, `pr_monkey` operates | Main commits and decides merge; `pr_monkey` pushes, opens/updates the PR, replies to and resolves review threads, and requests reviews |
 | 8. Follow-up & Retrospective | **main** (you) | Present results, capture learnings to wiki |
 
 ### What "main" means
@@ -180,8 +180,16 @@ process is not a reason to keep going; reducing ceremony does not move coding in
   routine subagent commits or create duplicate commit lineages. Dispatch editing executors
   sequentially because concurrent writers would modify the same checkout. Read-only research
   agents may run concurrently when they cannot mutate repository state.
+- **PR decisions stay in main; PR mechanics go to `pr_monkey`.** Main decides: which review
+  feedback to fix or decline (and why), commits, and merge (only with explicit consent).
+  `pr_monkey` operates: push, open/update the PR, reply in review threads, resolve threads,
+  and request reviews (for example the codereview pod). After a routed fix is committed, main
+  dispatches `pr_monkey` with a closure ledger (thread id → reply text or decline reason →
+  resolve yes/no → review request) instead of posting replies or resolving threads itself.
+  Main writing a thread reply, resolving a thread, or requesting a review directly is a
+  workflow defect, not a shortcut.
 - **Code review decision stays in main; configured review passes may be delegated.** Main
-  owns the final review decision, test verification, commits, and PR actions. When the
+  owns the final review decision, test verification, and commits. When the
   orchestrator harness configures a `reviewer` role in `~/.<orchestrator>/agent-stack/delegation.json`
   (for example, `agy/neon` delegating review to `agy/carbon`), main may invoke the configured
   reviewer via `agent-stack-delegate run --role reviewer` (see the `delegate` skill) and

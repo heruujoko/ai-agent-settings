@@ -76,9 +76,27 @@ When PR monkey finds actionable feedback:
 3. Summarize that item for main.
 4. Main treats it as a new request and routes it through research,
    planning, coding, and QA as needed.
-5. After the fix is complete, PR monkey pushes the follow-up branch state,
-   replies to the comment, and resolves the thread if appropriate.
+5. After the fix is verified and committed by main, main dispatches PR monkey
+   **again** with a closure ledger (see "Closure Dispatch"). PR monkey pushes
+   the follow-up branch state, replies to the comment, resolves the thread if
+   appropriate, and requests any follow-up review.
 6. Then move to the next feedback item.
+
+### Closure Dispatch (main → PR monkey, mandatory after every routed fix)
+
+The triage dispatch and the closure dispatch are two separate PR monkey runs.
+Restricting the triage run to read-only does **not** move replies, resolution,
+or review requests into main. Main never posts thread replies, resolves
+threads, or requests reviews itself.
+
+The closure handoff contains:
+
+- PR URL, branch, and the fix commit SHA(s) to push
+- one row per thread: `thread/comment id -> reply text (fix SHA or decline
+  reason) -> resolve: yes/no`
+- review re-requests to make (for example `request-pod-review`)
+
+PR monkey returns the post-closure thread ledger.
 
 Do not batch multiple independent comments into one ambiguous task unless
 main explicitly re-scopes them together.
@@ -97,9 +115,10 @@ After pushing a routed fix or after any reply:
 1. Reply **in the same thread** via
    `gh api repos/{owner}/{repo}/pulls/{pr}/comments/{id}/replies`.
    Never reply as a top-level PR comment for inline review feedback.
-2. Resolve the thread via `gh api repos/{owner}/{repo}/pulls/comments/{id}`
-   PATCH `body="...", resolved=true` when the fix is on the branch and the reply
-   references the commit SHA.
+2. Resolve the thread with the GraphQL mutation
+   `gh api graphql -f query='mutation{resolveReviewThread(input:{threadId:"<PRRT_...>"}){thread{isResolved}}}'`
+   when the fix is on the branch and the reply references the commit SHA. (REST
+   has no resolve endpoint; get thread ids from `reviewThreads` in GraphQL.)
 3. Re-run thread enumeration and confirm every actionable thread is in a
    terminal state: replied+resolved, or explicitly still-open with a reason.
 4. Report the final thread ledger: `id -> state` so nothing is silently dropped.
@@ -112,6 +131,8 @@ Before reporting "PR is ready" or "no remaining feedback":
 - [ ] Enumerated top-level reviews and issue comments via `gh pr view --json`
 - [ ] Every thread has a recorded classification
 - [ ] Every actionable thread has a reply and (if applicable) is resolved
+- [ ] Replies, resolutions, and review requests were made by PR monkey's
+      closure dispatch, not by main
 - [ ] Any still-open thread is listed explicitly with a reason
 
 ## Allowed Work
