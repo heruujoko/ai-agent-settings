@@ -39,11 +39,18 @@ PRs can have feedback in **two separate places**; neither alone is sufficient:
 1. Inline review comments: `gh api repos/{owner}/{repo}/pulls/{pr}/comments --paginate`
 2. Top-level reviews and issue comments: `gh pr view {pr} --json reviews,comments`
 3. GraphQL review threads (maps REST comment ids to thread node ids used for
-   resolution, and reports resolution state):
-   `gh api graphql -f query='query($pr:Int!){ repository(owner:"<owner>",name:"<repo>"){ pullRequest(number:$pr){ reviewThreads(first:100){ nodes{ id isResolved isOutdated comments(first:1){ nodes{ databaseId } } } } } } }' -F pr=<pr>`
+   resolution, and reports resolution state). Page with `-F after=<endCursor>`
+   until `hasNextPage` is false so no thread is silently omitted:
+   `gh api graphql -f query='query($pr:Int!, $after:String){ repository(owner:"<owner>",name:"<repo>"){ pullRequest(number:$pr){ reviewThreads(first:100, after:$after){ pageInfo{ hasNextPage endCursor } nodes{ id isResolved isOutdated comments(first:100){ nodes{ databaseId } } } } } } }' -F pr=<pr>`
+   (omit `-F after=...` on the first call; pass the previous page's
+   `endCursor` on subsequent calls)
 
 For each thread, record:
-- `id` (REST comment id) — needed for replies
+- `id` (REST comment id) — needed for replies. The REST listing also returns
+  reply comments, so map every comment id in a thread (root and replies) to
+  its thread id, and normalize a reply id to the thread's root comment id
+  (the comment with `in_reply_to_id: null`) before calling
+  `/comments/{id}/replies`
 - `threadId` (GraphQL `PRRT_...` node id) and `isResolved` — needed for
   resolution and for verifying terminal state; resolve REST comment `id`s to
   thread ids with the `reviewThreads` mapping above
