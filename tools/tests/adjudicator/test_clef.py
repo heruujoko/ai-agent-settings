@@ -5,7 +5,6 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import patch
 
 from helpers import HomeTestCase, REPO_ROOT, clean_env
 from adjudicator import MODEL_ALIASES, evaluate, extract_answer, load_config
@@ -63,18 +62,16 @@ class ClefTests(HomeTestCase):
                                     lambda *_: answer, home=self.home)
         self.assertEqual((decision, reason), ('allow', 'clef: allowed (confidence 0.9)'))
 
-    def test_model_family_uses_alias_registry_and_raw_id(self):
+    def test_model_family_uses_clef_prefix(self):
         cfg = self.config({'model': 'clef'}, {'AGENT_STACK_PROVIDER': 'cloudflare',
                           'CLOUDFLARE_ACCOUNT_ID': 'test', 'CLOUDFLARE_API_TOKEN': 'token'})
         answer = {'type': 'choice', 'choice': 'allowed', 'confidence': 0.9}
-        with patch.dict(MODEL_ALIASES, {'clef-future': '@cf/cloudflare/clef-future'}):
-            for model in ('clef-future', '@cf/cloudflare/clef-future', '@cf/cloudflare/clef-2',
-                          '@cf/cloudflare/clef-3'):
-                with self.subTest(model=model):
-                    cfg['model'] = model
-                    _, reason = evaluate({'tool_name': 'Write', 'tool_input': {}}, cfg,
-                                         lambda *_: answer, home=self.home)
-                    self.assertTrue(reason.startswith('clef:'), reason)
+        for model in ('clef', 'clef-omni', '@cf/cloudflare/clef-2', '@cf/cloudflare/clef-3'):
+            with self.subTest(model=model):
+                cfg['model'] = model
+                _, reason = evaluate({'tool_name': 'Write', 'tool_input': {}}, cfg,
+                                     lambda *_: answer, home=self.home)
+                self.assertTrue(reason.startswith('clef:'), reason)
 
 
 class SwitchModelTests(HomeTestCase):
@@ -97,21 +94,58 @@ class SwitchModelTests(HomeTestCase):
         self.assertIn('AGENT_STACK_CONFIG', result.stderr)
         self.assertNotIn('private-path', result.stdout + result.stderr)
 
-    def test_clef_warning_depends_on_saved_provider(self):
+    def test_clef_requires_saved_provider(self):
         store = Path(self.home) / '.claude/agent-stack'
         store.mkdir(parents=True)
         config = store / 'config.json'
         config.write_text('{}')
+        original = config.read_text()
         result = self.run_switch('clef', extra={'AGENT_STACK_PROVIDER': 'cloudflare'})
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('Warning: claude config.json has no "provider": "cloudflare"; '
-                      'clef needs it saved there (AGENT_STACK_PROVIDER in the environment '
-                      'only applies to sessions that export it).', result.stderr)
-        self.assertEqual(json.loads(config.read_text()), {'model': 'clef'})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('claude: refused (clef needs "provider": "cloudflare" saved in its '
+                      'config.json)', result.stderr)
+        self.assertNotIn('Warning:', result.stderr)
+        self.assertEqual(config.read_text(), original)
         config.write_text(json.dumps({'provider': 'cloudflare'}))
         result = self.run_switch('clef')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn('Warning:', result.stderr)
+        self.assertEqual(json.loads(config.read_text()), {'provider': 'cloudflare', 'model': 'clef'})
+        config.unlink()
+        result = self.run_switch('clef')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('claude: refused', result.stderr)
+        self.assertFalse(config.exists())
+        result = self.run_switch('jev')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(config.read_text()), {'model': 'jev'})
+
+    def test_config_fifo_fails_isolated_and_others_continue(self):
+        claude = Path(self.home) / '.claude/agent-stack'
+        claude.mkdir(parents=True)
+        os.mkfifo(claude / 'config.json')
+        omp = Path(self.home) / '.omp/agent-stack'
+        omp.mkdir(parents=True)
+        (omp / 'config.json').write_text(json.dumps({'provider': 'cloudflare', 'safe_tools': ['Read']}))
+        result = subprocess.run([sys.executable, str(self.script), 'clef'],
+                                env=clean_env(self.home), text=True, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('claude: failed', result.stderr)
+        self.assertIn('ValueError', result.stderr)
+        self.assertIn('regular', result.stderr)
+        self.assertIn('omp: clef', result.stdout)
+        self.assertEqual(json.loads((omp / 'config.json').read_text()),
+                         {'provider': 'cloudflare', 'safe_tools': ['Read'], 'model': 'clef'})
+
+    def test_lock_created_and_keys_preserved(self):
+        store = Path(self.home) / '.claude/agent-stack'
+        store.mkdir(parents=True)
+        config = store / 'config.json'
+        config.write_text(json.dumps({'provider': 'cloudflare', 'safe_commands': ['pwd']}))
+        result = self.run_switch('jev')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((store / '.lock').is_file())
+        self.assertEqual(json.loads(config.read_text()),
+                         {'provider': 'cloudflare', 'safe_commands': ['pwd'], 'model': 'jev'})
 
     def test_existing_config_mode_is_preserved(self):
         store = Path(self.home) / '.claude/agent-stack'
@@ -127,15 +161,17 @@ class SwitchModelTests(HomeTestCase):
         claude = Path(self.home) / '.claude/agent-stack'
         claude.mkdir(parents=True)
         (claude / 'config.json').write_text(json.dumps({'provider': 'cloudflare', 'safe_tools': ['Read']}))
-        (Path(self.home) / '.omp').mkdir()
+        omp = Path(self.home) / '.omp/agent-stack'
+        omp.mkdir(parents=True)
+        (omp / 'config.json').write_text(json.dumps({'provider': 'cloudflare'}))
         (Path(self.home) / '.codex').mkdir()
         result = self.run_switch('clef')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads((claude / 'config.json').read_text()),
                          {'provider': 'cloudflare', 'safe_tools': ['Read'], 'model': 'clef'})
-        self.assertEqual(json.loads((Path(self.home) / '.omp/agent-stack/config.json').read_text()), {'model': 'clef'})
+        self.assertEqual(json.loads((omp / 'config.json').read_text()),
+                         {'provider': 'cloudflare', 'model': 'clef'})
         self.assertFalse((Path(self.home) / '.codex/agent-stack').exists())
-        self.assertIn('provider', result.stderr)
         status = self.run_switch('--status')
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertIn('clef', status.stdout)
