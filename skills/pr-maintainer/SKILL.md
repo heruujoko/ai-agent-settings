@@ -44,6 +44,10 @@ PRs can have feedback in **two separate places**; neither alone is sufficient:
    `gh api graphql -f query='query($pr:Int!, $after:String){ repository(owner:"<owner>",name:"<repo>"){ pullRequest(number:$pr){ reviewThreads(first:100, after:$after){ pageInfo{ hasNextPage endCursor } nodes{ id isResolved isOutdated comments(first:100){ nodes{ databaseId } } } } } } }' -F pr=<pr>`
    (omit `-F after=...` on the first call; pass the previous page's
    `endCursor` on subsequent calls)
+   The nested `comments(first:100)` covers the first 100 comments per thread;
+   for the rare thread with more, page its comments via a per-thread query on
+   the `node(id:"<PRRT_...>")` ReviewThread (or fall back to the REST comment
+   list and normalize by `in_reply_to_id`)
 
 For each thread, record:
 - `id` (REST comment id) — needed for replies. The REST listing also returns
@@ -101,13 +105,20 @@ The triage dispatch and the closure dispatch are two separate PR monkey runs.
 Restricting the triage run to read-only does **not** move replies, resolution,
 or review requests into main. Main never posts thread replies, resolves
 threads, or requests reviews itself.
+Threads classified **Already applied** or **Outdated / invalid** close the same
+way: they are rows in the closure ledger (reply = the SHA that already applied
+the fix, or the technical reasoning) and are never closed by the triage run or
+by main.
 
 The closure handoff contains:
 
-- PR URL, branch, and the fix commit SHA(s) to push
+- PR URL, branch, and the fix commit SHA(s) to push — present only when the
+  decision was a fix; a decline-only closure pushes nothing
 - one row per thread: `REST comment id + GraphQL thread id (PRRT_...) -> reply
   text (fix SHA or decline reason) -> resolve: yes/no`
 - review re-requests to make (for example `request-pod-review`)
+- for decline-only closures: reply with the decline reason, resolve as decided
+  in the ledger, and re-request review only if main names it
 
 PR monkey returns the post-closure thread ledger.
 
