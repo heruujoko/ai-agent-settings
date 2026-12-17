@@ -262,8 +262,8 @@ Only after Step 0 routes to **FULL FLOW**.
 │     Review integrated diff; sticky --target for trivial fixes    │
 │     Re-run tests yourself                                        │
 │                        ↓                                         │
-│  7. GIT ACTIONS  →  YOU (main; --role ops for git queries)       │
-│     Create PR, add labels, merge if ready                        │
+│  7. GIT ACTIONS  →  YOU decide + commit; pr_monkey operates PR   │
+│     push, PR, thread replies/resolution, review requests         │
 │                        ↓                                         │
 │  8. FOLLOW-UP    →  YOU (main)                                   │
 │     Summary, delegation telemetry, wiki learnings                │
@@ -389,14 +389,19 @@ If there are no blockers → proceed to Step 7.
 
 ---
 
-### Step 7 — GIT ACTIONS (You — Main)
+### Step 7 — GIT ACTIONS (Main decides and commits; `pr_monkey` operates the PR)
 
-**Goal:** Finalize and manage commits / PR (only when authorized).
+**Goal:** Finalize commits and the PR (only when authorized).
 
-1. Structure commits cleanly (`atomic-change`).
-2. Use `--role ops` for read-only git/PR queries if helpful; main owns commits, pushes, PR creation, and merges.
-3. Create/update the PR with a clear title, description, labels, and linked issue.
-4. Merge only with explicit authorization and green checks.
+1. Main structures commits cleanly (`atomic-change`) and owns the merge decision.
+2. Use `--role ops` for read-only git/PR queries if helpful.
+3. Dispatch `pr_monkey` (per `pr-maintainer`) to push, create/update the PR with a clear
+   title, description, labels, and linked issue, and request reviews.
+4. Review feedback follows the `pr-maintainer` loop: `pr_monkey` triages, main decides fix
+   or decline, the implementer fixes, main verifies and commits, then main dispatches
+   `pr_monkey` with the closure ledger to push, reply, resolve, and re-request review.
+   Main never posts thread replies or resolves threads itself.
+5. Merge only with explicit authorization and green checks.
 
 ---
 
@@ -437,5 +442,5 @@ If there are no blockers → proceed to Step 7.
 | 4. Plan | **main** | optional `--role planner` | — | Implementation plan in `docs/plans/` |
 | 5. Execute | delegate | `--role implementer` (`jev` → failover) | current harness native coder | Uncommitted code + test output |
 | 6. Self Review | **main** + delegate | `--role reviewer` (main owns decision) | main `code-reviewer` | Blockers or approval, tests re-run |
-| 7. Git Actions | **main** | optional `--role ops` for queries | — | Commits / PR created |
+| 7. Git Actions | **main** decides + commits | — (no `agent-stack-delegate` role exists for PR ops) | `pr_monkey` native subagent (push, PR, replies, resolve, review requests); optional `--role ops` for read-only queries | Commits / PR created / threads closed |
 | 8. Follow-up | **main** | — | — | Summary + delegation telemetry + wiki |
