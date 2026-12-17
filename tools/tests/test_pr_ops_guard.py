@@ -57,6 +57,18 @@ class TestPrOpsGuard(unittest.TestCase):
         'gh pr edit 20 --remove-reviewer bob',
         'gh pr edit 20 --body "a&b" \\\n  --add-reviewer bob',
         'echo x; gh pr review 20 --approve',
+        'gh api --method POST graphql -f query=\'mutation{resolveReviewThread(input:{})'
+        '{clientMutationId}}\'',
+        'gh api -H \'X: y\' graphql -f query=\'mutation{resolveReviewThread(input:{})'
+        '{clientMutationId}}\'',
+        'gh api graphql -f query=\'mutation{addPullRequestReview(input:{}){clientMutationId}}\'',
+        'gh api graphql -f query=\'mutation{submitPullRequestReview(input:{}){clientMutationId}}\'',
+        'gh api graphql -f query=\'mutation{deletePullRequestReviewComment(input:{}){clientMutationId}}\'',
+        'gh api graphql -f query=\'mutation Foo($id:ID!){someNewThing(id:$id){id}}\'',
+        'gh api graphql -f query=\'mutation{someNewThing(input:{}){id}}\'',
+        'gh api repos/o/r/pulls/20/comments -fbody=hello',
+        'gh api graphql -Fquery=@m.graphql',
+        'gh api graphql -fquery=$(cat m)',
         POD_WEBHOOK_BLOCK,
         'curl -X POST https://codereview.heruujoko.xyz/webhook/github -d \'{}\'',
         'wget https://codereview.heruujoko.xyz/webhook/github',
@@ -78,6 +90,9 @@ class TestPrOpsGuard(unittest.TestCase):
     def test_reads_allowed(self):
         for command in ('gh api repos/o/r/pulls/20/comments --paginate', 'gh pr view 20',
                         'gh pr checks', 'gh api graphql -f query="query { reviewThreads { nodes { id } } }"',
+                        'gh api graphql -f query=\'query{search(query:"mutation testing", type:ISSUE, '
+                        'first:1){issueCount}}\'',
+                        'gh api repos/o/r/pulls/20/comments | jq . && curl -fsS "$POD/healthz"',
                         'git push', 'gh pr create', 'gh pr edit 20 --title hi',
                         'gh api repos/o/r/pulls/20/reviews',
                         'gh api repos/o/r/pulls/$PR/comments --paginate',

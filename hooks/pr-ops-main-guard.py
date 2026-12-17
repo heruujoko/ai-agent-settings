@@ -11,20 +11,25 @@ MESSAGE = (
     'An exception requires the user to explicitly change the guard via /hooks.'
 )
 
-GRAPHQL = re.compile(r'\bgh\s+api\s+graphql\b')
+GRAPHQL = re.compile(r'\bgraphql\b')
 MUTATION = re.compile(
     r'\b(?:resolveReviewThread|unresolveReviewThread|addPullRequestReviewThreadReply|'
-    r'addPullRequestReviewComment|requestReviews)\b')
+    r'addPullRequestReviewComment|requestReviews|addPullRequestReview|submitPullRequestReview|'
+    r'deletePullRequestReviewComment)\b')
+# Fail closed on any GraphQL mutation operation, listed by name or not.
+MUTATION_OP = re.compile(r'\bmutation\b\s*\w*\s*(?:\([^)]*\)\s*)?\{')
 # gh api writes: field/body input flags, an --input file, or a mutating method override.
-WRITE_FLAG = re.compile(r'(?:^|[\s&|;(])(?:-f|-F|--field|--raw-field)(?=[\s=]|$)')
+WRITE_FLAG = re.compile(r'(?:^|[\s&|;(])(?:(?:-f|-F)(?:[\s=]|$|[A-Za-z_][\w.\[\]]*=)|(?:--field|--raw-field)(?=[\s=]|$))')
 INPUT_FLAG = re.compile(r'(?:^|[\s&|;(])--input(?=[\s=]|$)')
 WRITE_METHOD = re.compile(
     r'(?:^|[\s&|;(])(?:-X|--method)\s*=?\s*(?:POST|PATCH|PUT|DELETE)\b', re.I)
+# Issue/PR conversation comments (issues/{n}/comments, gh issue comment) are intentionally out of scope:
+# main posts issue updates legitimately and PR vs issue numbers can't be distinguished offline.
 # PR thread/review endpoints; ids accept any token so $PR works.
 THREAD_PATH = re.compile(
     r'\bpulls/(?:[^/\s]+/comments|comments/[^/\s]+|[^/\s]+/reviews\b|[^/\s]+/requested_reviewers\b)')
 # GraphQL query supplied indirectly (file, variable, command substitution).
-INDIRECT_QUERY = re.compile(r'\bquery=\s*[\'"]?(?:[@$]|\()')
+INDIRECT_QUERY = re.compile(r'(?:\b|(?<=-[fF]))query=\s*[\'"]?(?:[@$]|\()')
 
 
 def is_pr_thread_write(command):
@@ -43,10 +48,10 @@ def is_pr_thread_write(command):
         end = api_calls[index + 1].start() if index + 1 < len(api_calls) else len(joined)
         segment = joined[match.start():end]
         if GRAPHQL.search(segment):
-            if (MUTATION.search(segment) or INDIRECT_QUERY.search(segment)
-                    or INPUT_FLAG.search(segment)):
+            if (MUTATION.search(segment) or MUTATION_OP.search(segment)
+                    or INDIRECT_QUERY.search(segment) or INPUT_FLAG.search(segment)):
                 return True
-        elif THREAD_PATH.search(segment) and (
+        if THREAD_PATH.search(segment) and (
                 WRITE_FLAG.search(segment) or INPUT_FLAG.search(segment)
                 or WRITE_METHOD.search(segment)):
             return True
