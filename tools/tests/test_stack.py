@@ -202,6 +202,13 @@ class TestStackBuild(unittest.TestCase):
             self.assertTrue((claude / "hooks" / "adjudicator" / "adjudicator.py").is_file())
             self.assertTrue((claude / "skills" / "atomic-change" / "SKILL.md").is_file())
             self.assertFalse((claude / "plugin.json").exists())
+            claude_hooks = json.loads((claude / "hooks" / "hooks.json").read_text())
+            self.assertIn("./register.ts", claude_hooks["modules"])
+            self.assertTrue(any(
+                entry["matcher"] == "Bash" and any(
+                    "pr-ops-main-guard.py" in hook["command"] for hook in entry["hooks"]
+                ) for entry in claude_hooks["hooks"]["PreToolUse"]
+            ))
 
             # codex bundle
             codex = dist / "codex"

@@ -11,6 +11,47 @@ MESSAGE = (
     'An exception requires the user to explicitly change the guard via /hooks.'
 )
 
+GRAPHQL = re.compile(r'\bgh\s+api\s+graphql\b')
+MUTATION = re.compile(
+    r'\b(?:resolveReviewThread|unresolveReviewThread|addPullRequestReviewThreadReply|'
+    r'addPullRequestReviewComment|requestReviews)\b')
+# gh api writes: field/body input flags, an --input file, or a mutating method override.
+WRITE_FLAG = re.compile(r'(?:^|[\s&|;(])(?:-f|-F|--field|--raw-field)(?=[\s=]|$)')
+INPUT_FLAG = re.compile(r'(?:^|[\s&|;(])--input(?=[\s=]|$)')
+WRITE_METHOD = re.compile(
+    r'(?:^|[\s&|;(])(?:-X|--method)\s*=?\s*(?:POST|PATCH|PUT|DELETE)\b', re.I)
+# PR thread/review endpoints; ids accept any token so $PR works.
+THREAD_PATH = re.compile(
+    r'\bpulls/(?:[^/\s]+/comments|comments/[^/\s]+|[^/\s]+/reviews\b|[^/\s]+/requested_reviewers\b)')
+# GraphQL query supplied indirectly (file, variable, command substitution).
+INDIRECT_QUERY = re.compile(r'\bquery=\s*[\'"]?(?:[@$]|\()')
+
+
+def is_pr_thread_write(command):
+    """Detect PR-thread writes; backslash-newline continuations are joined first."""
+    joined = re.sub(r'\\\s*\n', ' ', command)
+    if re.search(r'\bgh\s+pr\s+(?:comment|review)\b', joined):
+        return True
+    for line in joined.split('\n'):
+        if re.search(r'\b(?:curl|wget)\b', line) and '/webhook/github' in line:
+            return True
+        if re.search(r'\bgh\s+pr\s+edit\b', line) and re.search(
+                r'--(?:add|remove)-reviewer\b', line):
+            return True
+    api_calls = list(re.finditer(r'\bgh\s+api\b', joined))
+    for index, match in enumerate(api_calls):
+        end = api_calls[index + 1].start() if index + 1 < len(api_calls) else len(joined)
+        segment = joined[match.start():end]
+        if GRAPHQL.search(segment):
+            if (MUTATION.search(segment) or INDIRECT_QUERY.search(segment)
+                    or INPUT_FLAG.search(segment)):
+                return True
+        elif THREAD_PATH.search(segment) and (
+                WRITE_FLAG.search(segment) or INPUT_FLAG.search(segment)
+                or WRITE_METHOD.search(segment)):
+            return True
+    return False
+
 
 def guard():
     payload = json.load(sys.stdin)
@@ -24,17 +65,7 @@ def guard():
     inputs = payload.get('tool_input')
     if not isinstance(inputs, dict) or not isinstance(inputs.get('command'), str):
         raise ValueError('Bash tool_input.command must be a string')
-    command = inputs['command']
-    gh_api = re.search(r'\bgh\s+api\b', command)
-    api_write = gh_api and (
-        re.search(r'\bpulls/\d+/(?:comments/\d+/replies|requested_reviewers)\b', command[gh_api.end():])
-        or (re.search(r'\bgh\s+api\s+graphql\b', command) and re.search(
-            r'\b(?:resolveReviewThread|unresolveReviewThread|addPullRequestReviewThreadReply|'
-            r'addPullRequestReviewComment|requestReviews)\b', command))
-    )
-    pr_write = re.search(r'\bgh\s+pr\s+(?:comment|review)\b', command) or re.search(
-        r'\bgh\s+pr\s+edit\b[^;&|]*--add-reviewer\b', command)
-    if api_write or pr_write or '/webhook/github' in command:
+    if is_pr_thread_write(inputs['command']):
         print(MESSAGE, file=sys.stderr)
         return 2
     return 0

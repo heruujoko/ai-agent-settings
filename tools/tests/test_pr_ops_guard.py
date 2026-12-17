@@ -8,6 +8,17 @@ import unittest
 
 GUARD = Path(__file__).resolve().parents[2] / 'hooks' / 'pr-ops-main-guard.py'
 
+POD_WEBHOOK_BLOCK = '''set -euo pipefail
+POD_URL="${CODEREVIEW_POD_URL:-https://codereview.heruujoko.xyz}"
+RESP_FILE="$(mktemp)"
+HTTP_CODE="$(curl -sS --max-time 15 -o "$RESP_FILE" -w '%{http_code}' -X POST "${POD_URL}/webhook/github" \\
+  -H "Content-Type: application/json" \\
+  -H "X-GitHub-Event: pull_request" \\
+  -H "X-Hub-Signature-256: ${SIG}" \\
+  -d "$BODY")"
+echo "HTTP ${HTTP_CODE}"
+cat "$RESP_FILE"'''
+
 
 def run(payload, *args):
     return subprocess.run([sys.executable, '-I', str(GUARD), *args],
@@ -27,6 +38,28 @@ class TestPrOpsGuard(unittest.TestCase):
         'gh api repos/o/r/pulls/20/requested_reviewers -f reviewers[]=bob',
         'curl https://example.com/webhook/github',
         'echo hi && gh\n pr\t comment 20 -b hi',
+        'gh api repos/o/r/pulls/20/comments -f body=hello',
+        'gh api repos/o/r/pulls/$PR/comments/123/replies -f body=hello',
+        'gh api repos/o/r/pulls/comments/123 -f body=hello',
+        'gh api repos/o/r/pulls/comments/123/replies -f body=hello',
+        'gh api repos/o/r/pulls/20/reviews -f event=APPROVE',
+        'gh api repos/o/r/pulls/20/reviews/123/dismissals -f message=no',
+        'gh api repos/o/r/pulls/20/comments/123 -X PATCH -f body=hello',
+        'gh api repos/o/r/pulls/20/comments/123 -X DELETE',
+        'gh api repos/o/r/pulls/20/comments/123 --method=DELETE',
+        'gh api --method POST repos/o/r/pulls/20/comments -f body=hello',
+        'gh api repos/o/r/pulls/20/comments -f body=hello | jq .',
+        'gh api graphql -F query=@mutation.graphql',
+        'gh api graphql --input query.json',
+        'gh api graphql -f query="$MUTATION"',
+        'gh api graphql -f query=$(cat mutation.graphql)',
+        'gh pr edit 20 --body "a&b" --add-reviewer bob',
+        'gh pr edit 20 --remove-reviewer bob',
+        'gh pr edit 20 --body "a&b" \\\n  --add-reviewer bob',
+        'echo x; gh pr review 20 --approve',
+        POD_WEBHOOK_BLOCK,
+        'curl -X POST https://codereview.heruujoko.xyz/webhook/github -d \'{}\'',
+        'wget https://codereview.heruujoko.xyz/webhook/github',
     )
 
     def call(self, command, **extra):
@@ -45,7 +78,17 @@ class TestPrOpsGuard(unittest.TestCase):
     def test_reads_allowed(self):
         for command in ('gh api repos/o/r/pulls/20/comments --paginate', 'gh pr view 20',
                         'gh pr checks', 'gh api graphql -f query="query { reviewThreads { nodes { id } } }"',
-                        'git push', 'gh pr create', 'gh pr edit 20 --title hi'):
+                        'git push', 'gh pr create', 'gh pr edit 20 --title hi',
+                        'gh api repos/o/r/pulls/20/reviews',
+                        'gh api repos/o/r/pulls/$PR/comments --paginate',
+                        'gh api -X GET repos/o/r/pulls/20/reviews',
+                        'gh api --method GET repos/o/r/pulls/20/reviews',
+                        'gh api repos/o/r/issues/20/comments -f body=hello',
+                        'gh api repos/o/r/pulls/20/files -X GET',
+                        'grep -rn /webhook/github skills/',
+                        'cat skills/request-pod-review/SKILL.md',
+                        'curl -fsS --max-time 10 "${POD_URL}/healthz" >/dev/null',
+                        'gh pr edit 20 --title t\necho --add-reviewer'):
             with self.subTest(command=command):
                 self.assertEqual(self.call(command).returncode, 0)
 

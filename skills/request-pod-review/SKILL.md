@@ -6,6 +6,7 @@ description: "Trigger an automated AI code review on the self-hosted codereview-
 # Request Pod Review
 
 Send a signed GitHub `pull_request` webhook to the self-hosted **codereview-pod** (`https://codereview.heruujoko.xyz`) so it reviews an open pull request and posts inline diff-anchored comments + verdict directly on GitHub.
+> **Orchestrator note:** when an orchestrator follows the `pr-maintainer` flow, the pod review request is sent by the `pr_monkey` subagent — the Claude main-thread PR-ops guard (`pr-ops-main-guard`) blocks the webhook from the main thread.
 
 ## Prerequisites & Secrets Hygiene
 
