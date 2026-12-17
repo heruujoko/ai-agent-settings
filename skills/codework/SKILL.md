@@ -442,5 +442,5 @@ If there are no blockers → proceed to Step 7.
 | 4. Plan | **main** | optional `--role planner` | — | Implementation plan in `docs/plans/` |
 | 5. Execute | delegate | `--role implementer` (`jev` → failover) | current harness native coder | Uncommitted code + test output |
 | 6. Self Review | **main** + delegate | `--role reviewer` (main owns decision) | main `code-reviewer` | Blockers or approval, tests re-run |
-| 7. Git Actions | **main** decides + commits | `pr_monkey` (push, PR, replies, resolve, review requests); optional `--role ops` for queries | — | Commits / PR created / threads closed |
+| 7. Git Actions | **main** decides + commits | — (no `agent-stack-delegate` role exists for PR ops) | `pr_monkey` native subagent (push, PR, replies, resolve, review requests); optional `--role ops` for read-only queries | Commits / PR created / threads closed |
 | 8. Follow-up | **main** | — | — | Summary + delegation telemetry + wiki |

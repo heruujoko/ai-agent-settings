@@ -38,9 +38,15 @@ PRs can have feedback in **two separate places**; neither alone is sufficient:
 
 1. Inline review comments: `gh api repos/{owner}/{repo}/pulls/{pr}/comments --paginate`
 2. Top-level reviews and issue comments: `gh pr view {pr} --json reviews,comments`
+3. GraphQL review threads (maps REST comment ids to thread node ids used for
+   resolution, and reports resolution state):
+   `gh api graphql -f query='query($pr:Int!){ repository(owner:"<owner>",name:"<repo>"){ pullRequest(number:$pr){ reviewThreads(first:100){ nodes{ id isResolved isOutdated comments(first:1){ nodes{ databaseId } } } } } } }' -F pr=<pr>`
 
 For each thread, record:
-- `id` — needed for replies and resolution
+- `id` (REST comment id) — needed for replies
+- `threadId` (GraphQL `PRRT_...` node id) and `isResolved` — needed for
+  resolution and for verifying terminal state; resolve REST comment `id`s to
+  thread ids with the `reviewThreads` mapping above
 - `file:line` for inline comments
 - `author` and `author_type` — human, bot/collaborator, or system
 - `body` summary
@@ -82,7 +88,7 @@ When PR monkey finds actionable feedback:
    appropriate, and requests any follow-up review.
 6. Then move to the next feedback item.
 
-### Closure Dispatch (main → PR monkey, mandatory after every routed fix)
+### Closure Dispatch (main → PR monkey, mandatory after every routed feedback decision — fix or decline)
 
 The triage dispatch and the closure dispatch are two separate PR monkey runs.
 Restricting the triage run to read-only does **not** move replies, resolution,
@@ -92,8 +98,8 @@ threads, or requests reviews itself.
 The closure handoff contains:
 
 - PR URL, branch, and the fix commit SHA(s) to push
-- one row per thread: `thread/comment id -> reply text (fix SHA or decline
-  reason) -> resolve: yes/no`
+- one row per thread: `REST comment id + GraphQL thread id (PRRT_...) -> reply
+  text (fix SHA or decline reason) -> resolve: yes/no`
 - review re-requests to make (for example `request-pod-review`)
 
 PR monkey returns the post-closure thread ledger.
@@ -119,8 +125,10 @@ After pushing a routed fix or after any reply:
    `gh api graphql -f query='mutation{resolveReviewThread(input:{threadId:"<PRRT_...>"}){thread{isResolved}}}'`
    when the fix is on the branch and the reply references the commit SHA. (REST
    has no resolve endpoint; get thread ids from `reviewThreads` in GraphQL.)
-3. Re-run thread enumeration and confirm every actionable thread is in a
-   terminal state: replied+resolved, or explicitly still-open with a reason.
+3. Re-run thread enumeration (REST comments, `gh pr view --json reviews,comments`,
+   and the GraphQL `reviewThreads` query) and confirm via `isResolved` that every
+   actionable thread is in a terminal state: replied+resolved, or explicitly
+   still-open with a reason.
 4. Report the final thread ledger: `id -> state` so nothing is silently dropped.
 
 ## Anti-Skip Checklist
@@ -131,8 +139,8 @@ Before reporting "PR is ready" or "no remaining feedback":
 - [ ] Enumerated top-level reviews and issue comments via `gh pr view --json`
 - [ ] Every thread has a recorded classification
 - [ ] Every actionable thread has a reply and (if applicable) is resolved
-- [ ] Replies, resolutions, and review requests were made by PR monkey's
-      closure dispatch, not by main
+- [ ] Replies, resolutions, and review requests were made by a PR monkey
+      dispatch (creation or closure), not by main
 - [ ] Any still-open thread is listed explicitly with a reason
 
 ## Allowed Work
@@ -142,6 +150,8 @@ Before reporting "PR is ready" or "no remaining feedback":
 - map comments to files, commits, and scoped follow-up tasks
 - push already-approved fixes from the current branch
 - reply and resolve review threads once the routed fix is present
+- request and re-request reviews (for example `request-pod-review`) after
+  pushing a fix
 - report remaining open feedback and merge readiness
 
 ## Prohibited Work

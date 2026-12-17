@@ -28,6 +28,8 @@ The PR monkey is not a free-roaming fixer. It is a PR maintenance specialist.
 - push follow-up commits after the assigned fix is complete
 - reply to the relevant PR comment or review thread
 - resolve the thread when the issue is addressed and resolution is appropriate
+- request and re-request reviews after pushing a fix (for example via
+  `request-pod-review`)
 - repeat until no actionable feedback remains or main escalates to a human
 
 ## Inputs
