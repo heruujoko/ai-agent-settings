@@ -73,6 +73,9 @@ class TestPrOpsGuard(unittest.TestCase):
         'gh api -X GET repos/o/r/pulls/20/comments -f per_page=1'
         ' && gh api repos/o/r/pulls/20/comments -f body=x',
         'gh api repos/o/r/pulls/20/comments -f body=x; echo ok',
+        'gh api repos/o/r/pulls/20/comments 2>&1 -f body=x',
+        'gh api repos/o/r/pulls/20/comments &>/dev/null -f body=x',
+        'gh api repos/o/r/pulls/20/comments >&2 -f body=x',
         'gh api graphql -f query=\'\nmutation { resolveReviewThread(input:{})'
         ' { clientMutationId } }\'',
         'gh api repos/o/r/pulls/20/comments -f body=\'a;b && c\'',
@@ -111,6 +114,7 @@ class TestPrOpsGuard(unittest.TestCase):
                         'cat skills/request-pod-review/SKILL.md',
                         'curl -fsS --max-time 10 "${POD_URL}/healthz" >/dev/null',
                         'gh api repos/o/r/pulls/20/comments --paginate && curl -X POST https://example.com/notify',
+                        'gh api repos/o/r/pulls/20/comments --paginate 2>&1 && curl -X POST https://example.com/notify',
                         'gh api repos/o/r/pulls/20/comments --paginate; curl -X POST https://example.com/notify',
                         'gh api -X GET repos/o/r/pulls/20/comments -f per_page=100',
                         'gh api repos/o/r/pulls/20/comments --method=GET -F per_page=100',

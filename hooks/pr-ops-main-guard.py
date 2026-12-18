@@ -40,6 +40,9 @@ def _segment_end(text, start):
     Separators are ; & | and newline (&&/|| included) outside quotes and
     $(...). Quote-aware so multi-line GraphQL stays in its segment; an
     unterminated quote or $( fails closed by running to end of text.
+    An & belonging to a redirection (2>&1, >&2, <&3, &>) is not a
+    separator, so following arguments stay in this segment; && and a
+    bare background & still separate.
     """
     quote = None
     escape = False
@@ -66,7 +69,9 @@ def _segment_end(text, start):
             if char == ')':
                 depth -= 1
         elif char in ';&|' or char == '\n':
-            return index
+            if not (char == '&' and (text[index - 1:index] in '><'
+                                     or text[index + 1:index + 2] == '>')):
+                return index
         index += 1
     return len(text)
 
