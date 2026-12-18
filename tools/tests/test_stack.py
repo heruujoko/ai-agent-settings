@@ -545,6 +545,36 @@ class TestStackInstallStatusUninstall(unittest.TestCase):
             self.assertTrue(codex_skills.is_symlink())
 
 
+class TestStackInstallClaudeRebuild(unittest.TestCase):
+    def test_install_claude_rebuilds_stale_bundle_with_new_hooks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            dist = tmp_path / "dist"
+            home = tmp_path / "home"
+            home.mkdir()
+
+            # Pre-create a stale claude bundle: delegate binary present, new hook missing
+            stale_bin = dist / "claude" / "bin" / "agent-stack-delegate"
+            stale_bin.parent.mkdir(parents=True)
+            stale_bin.write_bytes(b"stale")
+            stale_bin.chmod(0o755)
+            self.assertFalse((dist / "claude" / "hooks" / "pr-ops-main-guard.py").exists())
+
+            res = run_stack(
+                "install", "--harness", "claude", "--home", str(home),
+                "--out", str(dist), "--skip-plugin-cli",
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
+
+            # The stale bundle was rebuilt: the new hook shipped and the binary is real
+            self.assertTrue((dist / "claude" / "hooks" / "pr-ops-main-guard.py").is_file())
+            built_bin = dist / "claude" / "bin" / "agent-stack-delegate"
+            self.assertTrue(built_bin.is_file())
+            self.assertFalse(built_bin.is_symlink())
+            self.assertTrue(os.access(built_bin, os.X_OK))
+            self.assertNotEqual(built_bin.read_bytes(), b"stale")
+
+
 class TestTreeDigest(unittest.TestCase):
     def test_ignores_runtime_junk_but_tracks_file_content(self):
         tree_digest = STACK_FUNCTIONS["tree_digest"]
