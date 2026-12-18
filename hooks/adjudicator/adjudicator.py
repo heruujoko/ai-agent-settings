@@ -63,7 +63,15 @@ def parse_mode(argv):
 
 
 def normalize_payload(payload, harness="claude"):
-    if harness in ("claude", "codex", "omp"):
+    if harness in ("claude", "codex"):
+        return payload
+    if harness == "omp":
+        if not isinstance(payload, dict):
+            return payload
+        names = {name: name.capitalize() for name in ("bash", "read", "grep", "glob", "write", "edit")}
+        name = payload.get("tool_name")
+        if isinstance(name, str) and name in names:
+            return {**payload, "tool_name": names[name]}
         return payload
     if harness != "agy":
         raise ValueError(f"unknown harness: {harness}")
