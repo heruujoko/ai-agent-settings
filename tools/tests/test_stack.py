@@ -197,10 +197,18 @@ class TestStackBuild(unittest.TestCase):
             self.assertTrue((claude / "hooks" / "hooks.json").is_file())
             self.assertTrue((claude / "hooks" / "register.ts").is_file())
             self.assertTrue((claude / "hooks" / "agent-launch-guard.py").is_file())
+            self.assertTrue((claude / "hooks" / "pr-ops-main-guard.py").is_file())
             self.assertTrue((claude / "hooks" / "agent-stack-wiring-hook.py").is_file())
             self.assertTrue((claude / "hooks" / "adjudicator" / "adjudicator.py").is_file())
             self.assertTrue((claude / "skills" / "atomic-change" / "SKILL.md").is_file())
             self.assertFalse((claude / "plugin.json").exists())
+            claude_hooks = json.loads((claude / "hooks" / "hooks.json").read_text())
+            self.assertIn("./register.ts", claude_hooks["modules"])
+            self.assertTrue(any(
+                entry["matcher"] == "Bash" and any(
+                    "pr-ops-main-guard.py" in hook["command"] for hook in entry["hooks"]
+                ) for entry in claude_hooks["hooks"]["PreToolUse"]
+            ))
 
             # codex bundle
             codex = dist / "codex"
@@ -538,6 +546,36 @@ class TestStackInstallStatusUninstall(unittest.TestCase):
             # Neither legacy artifact was deleted
             self.assertTrue((tribunal_dir / "plugin.json").is_file())
             self.assertTrue(codex_skills.is_symlink())
+
+
+class TestStackInstallClaudeRebuild(unittest.TestCase):
+    def test_install_claude_rebuilds_stale_bundle_with_new_hooks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            dist = tmp_path / "dist"
+            home = tmp_path / "home"
+            home.mkdir()
+
+            # Pre-create a stale claude bundle: delegate binary present, new hook missing
+            stale_bin = dist / "claude" / "bin" / "agent-stack-delegate"
+            stale_bin.parent.mkdir(parents=True)
+            stale_bin.write_bytes(b"stale")
+            stale_bin.chmod(0o755)
+            self.assertFalse((dist / "claude" / "hooks" / "pr-ops-main-guard.py").exists())
+
+            res = run_stack(
+                "install", "--harness", "claude", "--home", str(home),
+                "--out", str(dist), "--skip-plugin-cli",
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
+
+            # The stale bundle was rebuilt: the new hook shipped and the binary is real
+            self.assertTrue((dist / "claude" / "hooks" / "pr-ops-main-guard.py").is_file())
+            built_bin = dist / "claude" / "bin" / "agent-stack-delegate"
+            self.assertTrue(built_bin.is_file())
+            self.assertFalse(built_bin.is_symlink())
+            self.assertTrue(os.access(built_bin, os.X_OK))
+            self.assertNotEqual(built_bin.read_bytes(), b"stale")
 
 
 class TestTreeDigest(unittest.TestCase):

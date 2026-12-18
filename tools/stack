@@ -107,6 +107,10 @@ def build_claude(out_dir: Path, delegate_bin: Path | None = None) -> Path:
         dest / "hooks" / "agent-launch-guard.py",
     )
     copy_file_clean(
+        REPO_ROOT / "hooks" / "pr-ops-main-guard.py",
+        dest / "hooks" / "pr-ops-main-guard.py",
+    )
+    copy_file_clean(
         REPO_ROOT / "hooks" / "agent-stack-wiring-hook.py",
         dest / "hooks" / "agent-stack-wiring-hook.py",
     )
@@ -326,7 +330,9 @@ def install_claude(
     out_dir: Path, home: Path, skip_plugin_cli: bool, delegate_bin: Path | None = None
 ) -> None:
     bundle = out_dir / "claude"
-    if not bundle.is_dir() or not (bundle / "bin" / DELEGATE_BIN_NAME).is_file():
+    # Defensive rebuild only: cmd_install now always builds this bundle fresh, so a
+    # stale dist directory is never reused. Keeps direct callers (tests/scripts) working.
+    if not bundle.is_dir():
         bundle = build_claude(out_dir, delegate_bin=delegate_bin)
 
     install_managed_files(REPO_ROOT / "agents", home / ".claude" / "agents")
@@ -702,7 +708,7 @@ def cmd_install(args: argparse.Namespace) -> int:
 
     # Compile delegate binary at most once if any selected bundle needs building
     delegate_bin: Path | None = None
-    needs_build = "codex" in harnesses or any(
+    needs_build = "codex" in harnesses or "claude" in harnesses or any(
         not (out_dir / name).is_dir()
         or not (out_dir / name / "bin" / DELEGATE_BIN_NAME).is_file()
         for name in harnesses
@@ -710,10 +716,13 @@ def cmd_install(args: argparse.Namespace) -> int:
     if needs_build:
         delegate_bin = build_delegate_binary(out_dir)
 
-    # Always rebuild Codex: its bundle is the source of the native plugin and may be
-    # stale even when an older dist directory and delegate binary already exist.
+    # Always rebuild Codex and Claude: codex's bundle is the source of the native
+    # plugin, and a stale bundle must not be reused on upgrade even when an older
+    # dist directory and delegate binary already exist.
     if "codex" in harnesses:
         build_codex(out_dir, delegate_bin=delegate_bin)
+    if "claude" in harnesses:
+        build_claude(out_dir, delegate_bin=delegate_bin)
 
     for name in harnesses:
         if name == "agy":
