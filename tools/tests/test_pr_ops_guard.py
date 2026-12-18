@@ -69,6 +69,9 @@ class TestPrOpsGuard(unittest.TestCase):
         'gh api repos/o/r/pulls/20/comments -fbody=hello',
         'gh api graphql -Fquery=@m.graphql',
         'gh api graphql -fquery=$(cat m)',
+        'gh api -X GET repos/o/r/pulls/20/comments --input body.json',
+        'gh api -X GET repos/o/r/pulls/20/comments -f per_page=1'
+        ' && gh api repos/o/r/pulls/20/comments -f body=x',
         'gh api repos/o/r/pulls/20/comments -f body=x; echo ok',
         'gh api graphql -f query=\'\nmutation { resolveReviewThread(input:{})'
         ' { clientMutationId } }\'',
@@ -109,6 +112,8 @@ class TestPrOpsGuard(unittest.TestCase):
                         'curl -fsS --max-time 10 "${POD_URL}/healthz" >/dev/null',
                         'gh api repos/o/r/pulls/20/comments --paginate && curl -X POST https://example.com/notify',
                         'gh api repos/o/r/pulls/20/comments --paginate; curl -X POST https://example.com/notify',
+                        'gh api -X GET repos/o/r/pulls/20/comments -f per_page=100',
+                        'gh api repos/o/r/pulls/20/comments --method=GET -F per_page=100',
                         'gh pr edit 20 --title t\necho --add-reviewer'):
             with self.subTest(command=command):
                 self.assertEqual(self.call(command).returncode, 0)

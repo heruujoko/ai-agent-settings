@@ -23,6 +23,8 @@ WRITE_FLAG = re.compile(r'(?:^|[\s&|;(])(?:(?:-f|-F)(?:[\s=]|$|[A-Za-z_][\w.\[\]
 INPUT_FLAG = re.compile(r'(?:^|[\s&|;(])--input(?=[\s=]|$)')
 WRITE_METHOD = re.compile(
     r'(?:^|[\s&|;(])(?:-X|--method)\s*=?\s*(?:POST|PATCH|PUT|DELETE)\b', re.I)
+READ_METHOD = re.compile(
+    r'(?:^|[\s&|;(])(?:-X|--method)\s*=?\s*GET\b', re.I)
 # Issue/PR conversation comments (issues/{n}/comments, gh issue comment) are intentionally out of scope:
 # main posts issue updates legitimately and PR vs issue numbers can't be distinguished offline.
 # PR thread/review endpoints; ids accept any token so $PR works.
@@ -93,7 +95,14 @@ def is_pr_thread_write(command):
         if THREAD_PATH.search(segment) and (
                 WRITE_FLAG.search(segment) or INPUT_FLAG.search(segment)
                 or WRITE_METHOD.search(segment)):
-            return True
+            # Explicit GET sends -f/-F fields as query parameters, so they are
+            # a read; --input still posts data and stays a write.
+            if INPUT_FLAG.search(segment):
+                return True
+            if WRITE_METHOD.search(segment):
+                return True
+            if WRITE_FLAG.search(segment) and not READ_METHOD.search(segment):
+                return True
     return False
 
 
