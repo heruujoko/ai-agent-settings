@@ -69,6 +69,10 @@ class TestPrOpsGuard(unittest.TestCase):
         'gh api repos/o/r/pulls/20/comments -fbody=hello',
         'gh api graphql -Fquery=@m.graphql',
         'gh api graphql -fquery=$(cat m)',
+        'gh api repos/o/r/pulls/20/comments -f body=x; echo ok',
+        'gh api graphql -f query=\'\nmutation { resolveReviewThread(input:{})'
+        ' { clientMutationId } }\'',
+        'gh api repos/o/r/pulls/20/comments -f body=\'a;b && c\'',
         POD_WEBHOOK_BLOCK,
         'curl -X POST https://codereview.heruujoko.xyz/webhook/github -d \'{}\'',
         'wget https://codereview.heruujoko.xyz/webhook/github',
@@ -103,6 +107,8 @@ class TestPrOpsGuard(unittest.TestCase):
                         'grep -rn /webhook/github skills/',
                         'cat skills/request-pod-review/SKILL.md',
                         'curl -fsS --max-time 10 "${POD_URL}/healthz" >/dev/null',
+                        'gh api repos/o/r/pulls/20/comments --paginate && curl -X POST https://example.com/notify',
+                        'gh api repos/o/r/pulls/20/comments --paginate; curl -X POST https://example.com/notify',
                         'gh pr edit 20 --title t\necho --add-reviewer'):
             with self.subTest(command=command):
                 self.assertEqual(self.call(command).returncode, 0)

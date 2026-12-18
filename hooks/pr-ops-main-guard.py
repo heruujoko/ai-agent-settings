@@ -32,6 +32,43 @@ THREAD_PATH = re.compile(
 INDIRECT_QUERY = re.compile(r'(?:\b|(?<=-[fF]))query=\s*[\'"]?(?:[@$]|\()')
 
 
+def _segment_end(text, start):
+    """End of this shell segment: first unquoted separator at or after start.
+
+    Separators are ; & | and newline (&&/|| included) outside quotes and
+    $(...). Quote-aware so multi-line GraphQL stays in its segment; an
+    unterminated quote or $( fails closed by running to end of text.
+    """
+    quote = None
+    escape = False
+    depth = 0
+    index = start
+    while index < len(text):
+        char = text[index]
+        if quote == "'":
+            if char == "'":
+                quote = None
+        elif escape:
+            escape = False
+        elif char == '\\':
+            escape = True
+        elif quote == '"':
+            if char == '"':
+                quote = None
+        elif char in '\'"':
+            quote = char
+        elif char == '$' and text[index + 1:index + 2] == '(':
+            depth += 1
+            index += 1
+        elif depth:
+            if char == ')':
+                depth -= 1
+        elif char in ';&|' or char == '\n':
+            return index
+        index += 1
+    return len(text)
+
+
 def is_pr_thread_write(command):
     """Detect PR-thread writes; backslash-newline continuations are joined first."""
     joined = re.sub(r'\\\s*\n', ' ', command)
@@ -45,7 +82,9 @@ def is_pr_thread_write(command):
             return True
     api_calls = list(re.finditer(r'\bgh\s+api\b', joined))
     for index, match in enumerate(api_calls):
-        end = api_calls[index + 1].start() if index + 1 < len(api_calls) else len(joined)
+        end = _segment_end(joined, match.end())
+        if index + 1 < len(api_calls):
+            end = min(end, api_calls[index + 1].start())
         segment = joined[match.start():end]
         if GRAPHQL.search(segment):
             if (MUTATION.search(segment) or MUTATION_OP.search(segment)
