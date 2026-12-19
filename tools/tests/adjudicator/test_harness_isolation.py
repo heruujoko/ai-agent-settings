@@ -124,7 +124,8 @@ class HarnessIsolationTests(HomeTestCase):
             self.assertEqual(normalized, {**payload, "tool_name": name.capitalize()})
             self.assertEqual(payload["tool_name"], name)
         self.assertEqual(adjudicator.normalize_payload({"tool_name": "custom"}, harness="omp")["tool_name"], "custom")
-        for name, args, reason in (("read", {}, "safe tool"), ("bash", {"command": "git status"}, "safe command")):
+        self.assertEqual(adjudicator.normalize_payload({"tool_name": "find"}, harness="omp")["tool_name"], "Grep")
+        for name, args, reason in (("read", {}, "safe tool"), ("find", {}, "safe tool"), ("bash", {"command": "git status"}, "safe command")):
             payload = adjudicator.normalize_payload({"tool_name": name, "tool_input": args}, harness="omp")
             decision = adjudicator.evaluate_native(payload, cfg, lambda *_: self.fail("provider called"), harness="omp", home=self.home)
             self.assertEqual(decision[:2], ("allow", "fast path: " + reason))

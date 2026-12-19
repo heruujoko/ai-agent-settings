@@ -69,6 +69,7 @@ def normalize_payload(payload, harness="claude"):
         if not isinstance(payload, dict):
             return payload
         names = {name: name.capitalize() for name in ("bash", "read", "grep", "glob", "write", "edit")}
+        names["find"] = "Grep"  # omp's read-only semantic grep
         name = payload.get("tool_name")
         if isinstance(name, str) and name in names:
             return {**payload, "tool_name": names[name]}
