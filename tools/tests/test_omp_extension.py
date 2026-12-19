@@ -8,10 +8,20 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-NODE = shutil.which("node") or ("/home/heruujoko/.local/share/mise/installs/node/26.13.0/bin/node" if Path("/home/heruujoko/.local/share/mise/installs/node/26.13.0/bin/node").is_file() else None)
+NODE = shutil.which("node")
 
 
-@unittest.skipUnless(NODE, "node unavailable")
+def has_native_ts(node):
+    try:
+        out = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10).stdout
+        major, minor = (int(p) for p in out.strip().lstrip("v").split(".")[:2])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    return (major, minor) >= (23, 6) or (major == 22 and minor >= 18)
+
+
+
+@unittest.skipUnless(NODE and has_native_ts(NODE), "node with native TypeScript type stripping unavailable")
 class OmpExtensionTests(unittest.TestCase):
     def test_verdicts_and_failures(self):
         with tempfile.TemporaryDirectory() as temp:
