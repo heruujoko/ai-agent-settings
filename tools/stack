@@ -802,7 +802,11 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
             uninstall_managed_entries(home / ".omp" / "agent" / "extensions", "files", is_dir=False)
             hooks = home / ".omp" / "agent-stack" / "hooks"
             if hooks.is_dir() and not hooks.is_symlink():
-                shutil.rmtree(hooks)
+                shutil.rmtree(hooks / "adjudicator", ignore_errors=True)
+                try:
+                    hooks.rmdir()
+                except OSError:
+                    pass
             uninstall_delegate_binary("omp", home)
             print("uninstalled omp")
     return 0
