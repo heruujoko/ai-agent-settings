@@ -105,6 +105,61 @@ def run_stack(*args: str, env: dict[str, str] | None = None) -> subprocess.Compl
     )
 
 
+class TestOmpHook(unittest.TestCase):
+    def test_bundle_install_status_and_uninstall(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, dist = Path(tmp) / 'home quote\"', Path(tmp) / 'dist'
+            extensions = home / '.omp/agent/extensions'
+            extensions.mkdir(parents=True)
+            other = extensions / 'other.ts'
+            other.write_text('keep')
+            build = run_stack('build', '--harness', 'omp', '--out', str(dist))
+            self.assertEqual(build.returncode, 0, build.stderr)
+            self.assertTrue((dist / 'omp/hooks/adjudicator/adjudicator.py').is_file())
+            self.assertTrue((dist / 'omp/extensions/agent-stack.ts').is_file())
+            (dist / 'omp/extensions/agent-stack.ts').write_text('stale')
+            install = run_stack('install', '--harness', 'omp', '--home', str(home), '--out', str(dist))
+            self.assertEqual(install.returncode, 0, install.stderr)
+            hook = extensions / 'agent-stack.ts'
+            adjudicator = home / '.omp/agent-stack/hooks/adjudicator/adjudicator.py'
+            self.assertTrue(adjudicator.is_file())
+            self.assertIn(json.dumps(str(adjudicator))[1:-1], hook.read_text())
+            self.assertNotIn('__AGENT_STACK_ADJUDICATOR__', hook.read_text())
+            self.assertEqual(json.loads((extensions / '.agent-stack-manifest.json').read_text())['files'], ['agent-stack.ts'])
+            self.assertEqual(other.read_text(), 'keep')
+            status = run_stack('status', '--harness', 'omp', '--home', str(home))
+            self.assertEqual(status.returncode, 0, status.stdout)
+            hook.unlink()
+            self.assertNotEqual(run_stack('status', '--harness', 'omp', '--home', str(home)).returncode, 0)
+            hook.write_text('managed')
+            uninstall = run_stack('uninstall', '--harness', 'omp', '--home', str(home))
+            self.assertEqual(uninstall.returncode, 0, uninstall.stderr)
+            self.assertFalse(adjudicator.exists())
+            self.assertFalse(hook.exists())
+            self.assertEqual(other.read_text(), 'keep')
+
+    def test_uninstall_preserves_user_files_in_hooks_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, dist = Path(tmp) / 'home', Path(tmp) / 'dist'
+            hooks = home / '.omp/agent-stack/hooks'
+            for keep_user_file in (True, False):
+                self.assertEqual(run_stack('build', '--harness', 'omp', '--out', str(dist)).returncode, 0)
+                install = run_stack('install', '--harness', 'omp', '--home', str(home), '--out', str(dist))
+                self.assertEqual(install.returncode, 0, install.stderr)
+                user_file = hooks / 'user-file.txt'
+                if keep_user_file:
+                    user_file.write_text('mine')
+                uninstall = run_stack('uninstall', '--harness', 'omp', '--home', str(home))
+                self.assertEqual(uninstall.returncode, 0, uninstall.stderr)
+                self.assertFalse((hooks / 'adjudicator').exists())
+                if keep_user_file:
+                    self.assertEqual(user_file.read_text(), 'mine')
+                    user_file.unlink()
+                    hooks.rmdir()
+                else:
+                    self.assertFalse(hooks.exists())
+
+
 class TestStackDoctor(unittest.TestCase):
     def prepare_home(self, home: Path, harnesses=("agy", "claude", "codex", "omp")) -> None:
         for harness, config_dir in (("agy", ".gemini"), ("claude", ".claude"),

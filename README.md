@@ -168,6 +168,7 @@ does not install them. `--skip-plugin-cli` retains the legacy direct-skill insta
 
 - Copies each skill into `~/.omp/agent/skills/<name>/`, roles to `~/.omp/agent/agents/`, and the compiled binary to `~/.omp/agent-stack/bin/agent-stack-delegate`.
 - Copies `AGENTS.md` to `~/.omp/agent/AGENTS.md` only if missing.
+- Installs the jev tool-call hook at `~/.omp/agent/extensions/agent-stack.ts` and its adjudicator at `~/.omp/agent-stack/hooks/adjudicator/`. To disable the hook, add `"disabledExtensions": ["extension-module:agent-stack"]` to the omp configuration.
 - Optional routing & adjudicator config (isolated to `~/.omp/agent-stack/`):
   ```bash
   mkdir -p ~/.omp/agent-stack

@@ -116,6 +116,20 @@ class HarnessIsolationTests(HomeTestCase):
         self.assertEqual(profiles.load(self.home, harness="claude")["name"], "browsing")
         self.assertEqual(profiles.load(self.home, harness="codex")["name"], "browsing")
 
+    def test_omp_normalizes_names_and_uses_fast_paths(self):
+        cfg = adjudicator.load_config(env=clean_env(self.home), harness="omp", home=self.home)
+        for name in ("bash", "read", "grep", "glob", "write", "edit"):
+            payload = {"tool_name": name, "tool_input": {}, "cwd": "/tmp"}
+            normalized = adjudicator.normalize_payload(payload, harness="omp")
+            self.assertEqual(normalized, {**payload, "tool_name": name.capitalize()})
+            self.assertEqual(payload["tool_name"], name)
+        self.assertEqual(adjudicator.normalize_payload({"tool_name": "custom"}, harness="omp")["tool_name"], "custom")
+        self.assertEqual(adjudicator.normalize_payload({"tool_name": "find"}, harness="omp")["tool_name"], "Grep")
+        for name, args, reason in (("read", {}, "safe tool"), ("find", {}, "safe tool"), ("bash", {"command": "git status"}, "safe command")):
+            payload = adjudicator.normalize_payload({"tool_name": name, "tool_input": args}, harness="omp")
+            decision = adjudicator.evaluate_native(payload, cfg, lambda *_: self.fail("provider called"), harness="omp", home=self.home)
+            self.assertEqual(decision[:2], ("allow", "fast path: " + reason))
+
     def test_explicit_agent_stack_config_overrides_harness_default(self):
         self._write_harness_config("claude", {"safe_tools": ["Read"], "safe_commands": ["pwd"]})
         override_path = os.path.join(self.home, "override.json")
