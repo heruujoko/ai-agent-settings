@@ -196,3 +196,159 @@ test('agent-stack-wiring-hook is advisory and passes through to adjudicator', { 
   expect(calls[1]).toMatch(/\/hooks\/adjudicator\/adjudicator\.py$/)
   expect(observed).toEqual({ ...downstream, allow: true })
 })
+
+type Kit = Parameters<NonNullable<Parameters<typeof test>[2]>>
+type Submit = Parameters<Kit[0]['prompt']['submit']>[0]
+
+// Mocks everything beneath the adapter; `argv` holds the last adjudicator flags.
+const session = (on: Kit[1]) => {
+  const state = { id: 's1', idFails: false, drop: false, submitFails: false,
+                  during: async () => {}, argv: [] as readonly string[], observed: undefined as unknown }
+  on('store.set', async (_$, e) => { state.observed = e.value; return { value: undefined } })
+  on('classic.PreToolUse', async () => ({}))
+  on('session.cwd', async () => ({ value: '/tmp' }))
+  on('session.id', async () => {
+    if (state.idFails) throw new Error('id unavailable')
+    return { value: state.id }
+  })
+  on('session.end', async (_$, e) => ({ sessionId: e.sessionId }))
+  on('prompt.submit', async (_$, e) => {
+    await state.during()
+    if (state.submitFails) throw new Error('submit failed')
+    return state.drop ? { drop: 'blocked' } : { text: e.text, origin: e.origin }
+  })
+  on('process.run', async (_$, e) => {
+    if (e.argv[2]?.endsWith('/adjudicator.py')) state.argv = e.argv.slice(3)
+    return { value: { exitCode: 0, stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
+      stdout: JSON.stringify({ decision: 'allow', reason: 'ok', respect_saved_permission: false }) } }
+  })
+  on('tool.call', async () => ({ result: 'mock' }))
+  return state
+}
+
+const l3 = (args = '', kind = 'composer', name = 'agent-stack:l3') => ({
+  text: `/${name} ${args}`.trim(), command: { name, args }, wait: false, origin: { kind },
+}) as Submit
+
+const flags = async ($: Kit[0], state: ReturnType<typeof session>) => {
+  state.argv = []
+  await $.tool.call({ tool: 'Bash', command: 'make' })
+  return state.argv
+}
+
+const STRICT = ['--claude']
+const RELAXED = ['--claude', '--autonomous']
+
+for (const [name, prompt] of [
+  ['typed /agent-stack:l3', l3('fix the bug')],
+  ['typed /l3', l3('', 'composer', 'l3')],
+  ['bridge /agent-stack:l3', l3('', 'bridge')],
+] as const) {
+  test('autonomous on: ' + name, { plugins: [observer] }, async ($, on) => {
+    const state = session(on)
+    expect(await flags($, state)).toEqual(STRICT)
+    expect(await $.prompt.submit(prompt)).toEqual({ text: prompt.text, origin: prompt.origin })
+    expect(await flags($, state)).toEqual(RELAXED)
+  })
+}
+
+for (const [name, prompt] of [
+  ['peer', l3('', 'peer')],
+  ['scheduled-trigger', l3('', 'scheduled-trigger')],
+  ['sdk', l3('', 'sdk')],
+  ['plain text', { text: 'please run /l3 and /agent-stack:l3', wait: false,
+                   origin: { kind: 'composer' } } as Submit],
+  ['another command', l3('l3', 'composer', 'other:l3')],
+] as const) {
+  test('autonomous stays off: ' + name, { plugins: [observer] }, async ($, on) => {
+    const state = session(on)
+    await $.prompt.submit(prompt)
+    expect(await flags($, state)).toEqual(STRICT)
+  })
+}
+
+test('autonomous stays off: Skill tool call', { plugins: [observer] }, async ($, on) => {
+  const state = session(on)
+  await $.tool.call({ tool: 'Skill', skill: 'agent-stack:l3' })
+  expect(state.argv).toEqual(STRICT)
+  expect(await flags($, state)).toEqual(STRICT)
+})
+
+test('autonomous is on for calls made while the prompt is entering', { plugins: [observer] }, async ($, on) => {
+  const state = session(on)
+  let inside: readonly string[] = []
+  state.during = async () => { inside = await flags($, state) }
+  await $.prompt.submit(l3())
+  expect(inside).toEqual(RELAXED)
+})
+
+for (const args of ['off', '  OFF ']) {
+  test(`/l3 ${JSON.stringify(args)} restores strict`, { plugins: [observer] }, async ($, on) => {
+    const state = session(on)
+    await $.prompt.submit(l3())
+    expect(await flags($, state)).toEqual(RELAXED)
+    await $.prompt.submit(l3(args))
+    expect(await flags($, state)).toEqual(STRICT)
+  })
+}
+
+test('a dropped /l3 off still restores strict', { plugins: [observer] }, async ($, on) => {
+  const state = session(on)
+  await $.prompt.submit(l3())
+  state.drop = true
+  await $.prompt.submit(l3('off'))
+  expect(await flags($, state)).toEqual(STRICT)
+})
+
+test('session.end restores strict', { plugins: [observer] }, async ($, on) => {
+  const state = session(on)
+  await $.prompt.submit(l3())
+  expect(await flags($, state)).toEqual(RELAXED)
+  await $.session.end({ reason: 'clear', sessionId: 's1' } as Parameters<typeof $.session.end>[0])
+  expect(await flags($, state)).toEqual(STRICT)
+})
+
+test('a changed session id is strict', { plugins: [observer] }, async ($, on) => {
+  const state = session(on)
+  await $.prompt.submit(l3())
+  state.id = 's2'
+  expect(await flags($, state)).toEqual(STRICT)
+})
+
+test('a dropped prompt does not activate', { plugins: [observer] }, async ($, on) => {
+  const state = session(on)
+  state.drop = true
+  expect(await $.prompt.submit(l3())).toEqual({ drop: 'blocked' })
+  expect(await flags($, state)).toEqual(STRICT)
+})
+
+test('a dropped repeat keeps the earlier activation', { plugins: [observer] }, async ($, on) => {
+  const state = session(on)
+  await $.prompt.submit(l3())
+  state.drop = true
+  await $.prompt.submit(l3('again'))
+  expect(await flags($, state)).toEqual(RELAXED)
+})
+
+test('a failed prompt does not activate', { plugins: [observer] }, async ($, on) => {
+  const state = session(on)
+  state.submitFails = true
+  try { await $.prompt.submit(l3()) } catch { /* the engine may surface it */ }
+  expect(await flags($, state)).toEqual(STRICT)
+})
+
+test('an unreadable session id at activation stays strict and passes the prompt', { plugins: [observer] }, async ($, on) => {
+  const state = session(on)
+  state.idFails = true
+  expect(await $.prompt.submit(l3())).toEqual({ text: '/agent-stack:l3', origin: { kind: 'composer' } })
+  state.idFails = false
+  expect(await flags($, state)).toEqual(STRICT)
+})
+
+test('an unreadable session id at a tool call asks', { plugins: [observer] }, async ($, on) => {
+  const state = session(on)
+  await $.prompt.submit(l3())
+  state.idFails = true
+  expect(await flags($, state)).toEqual([])
+  expect(state.observed).toEqual({ ask: 'agent-stack unavailable: claude adapter' })
+})

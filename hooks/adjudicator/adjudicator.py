@@ -49,7 +49,7 @@ def _get_env_var(env, suffix, default=None):
 def parse_mode(argv):
     if argv == []:
         return "classic"
-    if argv == ["--claude"]:
+    if argv in (["--claude"], ["--claude", "--autonomous"]):
         return "claude"
     if argv == ["--agy"]:
         return "agy"
@@ -205,7 +205,7 @@ def map_answer(answer, min_confidence):
     return decision
 
 
-def build_request(payload, cfg, profile=None, harness="claude", home=None):
+def build_request(payload, cfg, profile=None, harness="claude", home=None, autonomous=False):
     tool = payload.get("tool_name", "")
     raw = json.dumps(payload.get("tool_input", {}), default=str, ensure_ascii=False)
     if len(raw.encode("utf-8")) > MAX_INPUT_BYTES:
@@ -214,6 +214,8 @@ def build_request(payload, cfg, profile=None, harness="claude", home=None):
     if profile is None:
         profile = profiles.load(home=home, harness=harness)
     instructions = profiles.SECURITY + " " + profile["guidance"]
+    if autonomous:
+        instructions += " " + profiles.AUTONOMOUS
     state = {"cwd": payload.get("cwd", ""), "tool": tool, "input": raw}
     if profile["custom"] is not None:
         state["custom_profile"] = profile["custom"]
@@ -260,7 +262,8 @@ def real_post(body, cfg):
     return extract_answer(data, cfg["provider"])
 
 
-def evaluate_native(payload, cfg, post, profile=None, harness="claude", home=None):
+def evaluate_native(payload, cfg, post, profile=None, harness="claude", home=None,
+                    autonomous=False):
     """Return decision, reason, and whether explicit native consent may resolve an ask."""
     if profile is None:
         profile = profiles.load(home=home, harness=harness)  # raises on corrupt storage -> ask via main()
@@ -282,7 +285,8 @@ def evaluate_native(payload, cfg, post, profile=None, harness="claude", home=Non
         return "ask", "tool input exceeds agent-stack budget", False
     if not cfg["api_key"]:
         return "ask", cfg.get("key_hint") or "provider API key not set", False
-    answer = post(build_request(payload, cfg, profile=profile, harness=harness, home=home), cfg)
+    answer = post(build_request(payload, cfg, profile=profile, harness=harness, home=home,
+                                autonomous=autonomous), cfg)
     decision = map_answer(answer, cfg["min_confidence"])
     if decision is None:
         return "ask", "unusable jev answer", False
@@ -291,12 +295,14 @@ def evaluate_native(payload, cfg, post, profile=None, harness="claude", home=Non
     eligible = (choice == "human_ask" and type(confidence) in (int, float)
                 and math.isfinite(confidence) and cfg["min_confidence"] <= confidence <= 1)
     family = "clef" if cfg["model"].split("/")[-1].startswith("clef") else "jev"
-    return decision, f"{family}: {choice} (confidence {confidence})", eligible
+    marker = "[l3] " if autonomous else ""
+    return decision, f"{marker}{family}: {choice} (confidence {confidence})", eligible
 
 
-def evaluate(payload, cfg, post, profile=None, harness="claude", home=None):
+def evaluate(payload, cfg, post, profile=None, harness="claude", home=None, autonomous=False):
     """Classic hook contract: (permissionDecision, reason)."""
-    return evaluate_native(payload, cfg, post, profile=profile, harness=harness, home=home)[:2]
+    return evaluate_native(payload, cfg, post, profile=profile, harness=harness, home=home,
+                           autonomous=autonomous)[:2]
 
 
 def emit(decision, reason="", respect_saved_permission=False, mode=None):
@@ -362,6 +368,8 @@ def safe_error_message(exc):
 def main():
     try:
         mode = parse_mode(sys.argv[1:])
+        # argv only: the payload, environment, and config can never enable this.
+        autonomous = "--autonomous" in sys.argv[1:]
         payload = json.load(sys.stdin)
     except Exception as exc:
         if sys.argv[1:] == ["--codex-permission"]:
@@ -397,7 +405,7 @@ def main():
 
         decision, reason, eligible = evaluate_native(
             normalized, cfg, post_permission if mode == "codex-permission" else real_post,
-            harness=harness)
+            harness=harness, autonomous=autonomous)
         if mode == "codex-permission" and not posted:
             decision = "ask"
         # Codex's documented PermissionRequest payload does not identify the
