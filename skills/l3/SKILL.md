@@ -11,6 +11,20 @@ defensible default. Stop only for a **critical** decision (below).
 Invoking `/l3` authorizes: create a feature branch, commit, push it, open/update a PR.
 It does **not** authorize: merge, deploy, force-push, touching `main`, or anything else outward-facing.
 
+## Permission mode
+
+- **`/l3 off`**: only confirm that strict permission checks are back, then stop. Do nothing below.
+- The relaxed mode starts only when the user types `/l3` in Claude Code. It ends on `/l3 off`,
+  `/clear`, or session end; a resumed session is strict until `/l3` is typed again. Loading this
+  skill any other way does not relax anything. Separate delegate processes and other harnesses
+  stay strict.
+- Local verification is expected: docker, compose, local databases, migrations against localhost,
+  dev servers. Run it without asking first, including stopping and removing this project's own
+  disposable containers and test data.
+- **Delegation:** prefer `agent-stack-delegate` with a handoff file, or a visible prompt. Piping a
+  handoff into `codex exec -` still asks. A handoff must never request a critical action (below),
+  and must tell the child not to push, merge, deploy, or delegate further.
+
 ## Flow
 
 1. **Scope + acceptance criteria.** Write them down (observable, e.g. "endpoint returns 15"). Ambiguity → decide via the protocol below, log it.
@@ -34,22 +48,25 @@ Every time you would otherwise ask the user, instead:
    | Overall | Action |
    |---|---|
    | low / med | Pick the smallest, most reversible option. Log it. Continue. |
-   | high | **Adjudicator check** (below). |
+   | high, on correctness/UX or a requirement conflict | Settle it with evidence (code, tests, docs) and log it. If evidence cannot settle it, it is critical. |
+   | high, otherwise | **Adjudicator check** (below). |
    | critical | Stop and ask (use `presenting-options`). |
 
-Codex does not install the jev PreToolUse hook: on codex there is never a hook verdict, so every high-risk decision takes the human_ask path (stop and ask).
+Codex does not install the jev PreToolUse hook: on codex there is never a hook verdict, so every decision that needs the adjudicator check takes the human_ask path (stop and ask).
 
 **Adjudicator (jev) check.** The `agent-stack` plugin adjudicates tool calls via a PreToolUse hook
-(`allowed` / `rejected` / `human_ask`). For a high-risk decision, frame it as the concrete
+(`allowed` / `rejected` / `human_ask`). It sees one tool call, not your reasoning: `allowed` clears
+that call only and never approves a logic decision. For a high-risk decision, frame it as the concrete
 tool call it would require and attempt it (or the safest sub-step of it):
-- `allowed` → proceed, log verdict.
+- `allowed` → make that call, log verdict.
 - `rejected` → take the next-safest option, log it. Never retry the same call.
 - `human_ask` → treat as critical: stop and ask.
 - Adjudicator not installed/unreachable → treat as `human_ask`. Never fail open.
 
 **Critical (always stop):** irreversible or outward-facing beyond the PR (merge, deploy, publish,
-send, force-push, data deletion), secrets/credentials, auth/permission/billing changes, a decision
-that contradicts the user's stated requirement, or a high-risk call the adjudicator sends to a human.
+send, force-push, deleting user, remote, or production data), secrets/credentials, auth/permission/billing changes, a decision
+that contradicts the user's stated requirement, a high-risk correctness, UX, or requirement conflict
+that evidence cannot settle, or a high-risk call the adjudicator sends to a human.
 
 ## Decision Log (in the PR description)
 
@@ -75,7 +92,7 @@ Loop on `gh pr checks --watch` (or poll `gh pr checks` ~60–120s apart; don't s
 - **Green** → done. Report. Do not merge.
 - **Red** → read the failing job log (`gh run view --log-failed`), fix root cause (`systematic-debugging` if cause unclear), run the relevant check locally, commit, push, update decision log if you made a choice.
 - **Attempt budget:** each fix-push cycle for the *same problem* (same failing job + same error signature) is one attempt. **3 attempts on the same problem → stop** and report: what failed, what you tried each time, your best hypothesis, options for the user. A *different* failure resets the counter (but log it).
-- Never "fix" CI by disabling/skipping tests, loosening assertions, or editing the pipeline to pass, unless that is the real root cause — and then it's a high-risk decision (adjudicator).
+- Never "fix" CI by disabling/skipping tests, loosening assertions, or editing the pipeline to pass, unless that is the real root cause — and then it's a high-risk decision (protocol above).
 - Flaky failure: one re-run allowed (counts as an attempt); log it.
 
 ## Never simplify away

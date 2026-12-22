@@ -191,6 +191,8 @@ Both the adjudicator hook and `agent-stack-delegate` read configuration and stat
 | Codex CLI | `--codex` | `~/.codex/agent-stack/` |
 | Oh My Pi | `--omp` | `~/.omp/agent-stack/` |
 
+On Claude Code, typing `/l3` adds `--autonomous` to `--claude` for that session: routine local work and scoped delegation prompt less, while critical actions still go to you. `/l3 off`, `/clear`, or ending the session restores strict checks. Other harnesses and separate delegate processes stay strict.
+
 ## Cross-harness delegation routing (`agent-stack-delegate`)
 
 Each orchestrator harness configures its own role→target routing in `~/.<harness-dir>/agent-stack/delegation.json` (see `tools/delegate/delegation.example.json`):
