@@ -147,6 +147,8 @@ def build_omp(out_dir: Path, delegate_bin: Path | None = None) -> Path:
     dest.mkdir(parents=True)
 
     copy_file_clean(REPO_ROOT / "harnesses" / "omp" / "manifest.json", dest / "manifest.json")
+    copy_tree_clean(REPO_ROOT / "hooks" / "adjudicator", dest / "hooks" / "adjudicator")
+    copy_tree_clean(REPO_ROOT / "harnesses" / "omp" / "extensions", dest / "extensions")
     copy_tree_clean(REPO_ROOT / "skills", dest / "skills")
     copy_tree_clean(REPO_ROOT / "agents", dest / "agents")
     copy_file_clean(REPO_ROOT / "AGENTS.md", dest / "AGENTS.md")
@@ -694,6 +696,15 @@ def install_omp(out_dir: Path, home: Path, delegate_bin: Path | None = None) -> 
     if not bundle.is_dir() or not (bundle / "bin" / DELEGATE_BIN_NAME).is_file():
         bundle = build_omp(out_dir, delegate_bin=delegate_bin)
 
+    hooks_dst = home / ".omp" / "agent-stack" / "hooks" / "adjudicator"
+    copy_tree_clean(bundle / "hooks" / "adjudicator", hooks_dst)
+    extensions_dst = home / ".omp" / "agent" / "extensions"
+    install_managed_files(bundle / "extensions", extensions_dst)
+    extension = extensions_dst / "agent-stack.ts"
+    installed_path = json.dumps(str(hooks_dst / "adjudicator.py"), ensure_ascii=True)[1:-1]
+    extension.write_text(extension.read_text(encoding="utf-8").replace(
+        "__AGENT_STACK_ADJUDICATOR__", installed_path), encoding="utf-8")
+
     install_managed_skills(bundle, home / ".omp" / "agent" / "skills", set(), "omp")
     install_managed_files(bundle / "agents", home / ".omp" / "agent" / "agents")
     copy_if_missing(bundle / "AGENTS.md", home / ".omp" / "agent" / "AGENTS.md")
@@ -708,7 +719,7 @@ def cmd_install(args: argparse.Namespace) -> int:
 
     # Compile delegate binary at most once if any selected bundle needs building
     delegate_bin: Path | None = None
-    needs_build = "codex" in harnesses or "claude" in harnesses or any(
+    needs_build = any(name in harnesses for name in ("codex", "claude", "omp")) or any(
         not (out_dir / name).is_dir()
         or not (out_dir / name / "bin" / DELEGATE_BIN_NAME).is_file()
         for name in harnesses
@@ -716,13 +727,16 @@ def cmd_install(args: argparse.Namespace) -> int:
     if needs_build:
         delegate_bin = build_delegate_binary(out_dir)
 
-    # Always rebuild Codex and Claude: codex's bundle is the source of the native
+    # Always rebuild Codex, Claude and omp: codex's bundle is the source of the native
     # plugin, and a stale bundle must not be reused on upgrade even when an older
     # dist directory and delegate binary already exist.
     if "codex" in harnesses:
         build_codex(out_dir, delegate_bin=delegate_bin)
     if "claude" in harnesses:
         build_claude(out_dir, delegate_bin=delegate_bin)
+
+    if "omp" in harnesses:
+        build_omp(out_dir, delegate_bin=delegate_bin)
 
     for name in harnesses:
         if name == "agy":
@@ -785,6 +799,14 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
             if not skills_dst.is_symlink():
                 uninstall_managed_entries(skills_dst, "skills", is_dir=True)
             uninstall_managed_entries(home / ".omp" / "agent" / "agents", "files", is_dir=False)
+            uninstall_managed_entries(home / ".omp" / "agent" / "extensions", "files", is_dir=False)
+            hooks = home / ".omp" / "agent-stack" / "hooks"
+            if hooks.is_dir() and not hooks.is_symlink():
+                shutil.rmtree(hooks / "adjudicator", ignore_errors=True)
+                try:
+                    hooks.rmdir()
+                except OSError:
+                    pass
             uninstall_delegate_binary("omp", home)
             print("uninstalled omp")
     return 0
@@ -818,6 +840,8 @@ def harness_installed(name: str, home: Path) -> bool:
             (home / ".omp" / "agent" / "skills" / MANIFEST_FILENAME).is_file()
             and (home / ".omp" / "agent" / "agents" / MANIFEST_FILENAME).is_file()
             and delegate_binary_installed("omp", home)
+            and (home / ".omp" / "agent" / "extensions" / "agent-stack.ts").is_file()
+            and (home / ".omp" / "agent-stack" / "hooks" / "adjudicator" / "adjudicator.py").is_file()
         )
     return False
 
