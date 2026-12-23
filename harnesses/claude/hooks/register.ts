@@ -89,6 +89,7 @@ export const register: Register = (on) => {
       if (proc.exitCode !== 0 || proc.isStdoutTruncated || proc.isStderrTruncated) {
         throw new Error('invalid subprocess result')
       }
+      if (proc.stdout === '') return downstream
       const verdict = JSON.parse(proc.stdout)
       if (!verdict || !['allow', 'ask', 'deny'].includes(verdict.decision)
           || typeof verdict.reason !== 'string'

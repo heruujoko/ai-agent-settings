@@ -352,3 +352,16 @@ test('an unreadable session id at a tool call asks', { plugins: [observer] }, as
   expect(await flags($, state)).toEqual([])
   expect(state.observed).toEqual({ ask: 'agent-stack unavailable: claude adapter' })
 })
+
+test('empty adjudicator output preserves the downstream result', { plugins: [observer] }, async ($, on) => {
+  let observed: unknown
+  const downstream = { allow: true, updatedInput: { command: 'make' }, additionalContext: ['existing'] }
+  on('store.set', async (_$, e) => { observed = e.value; return { value: undefined } })
+  on('classic.PreToolUse', async () => downstream)
+  on('session.cwd', async () => ({ value: '/tmp' }))
+  on('process.run', async () => ({ value: { exitCode: 0, stdout: '', stderr: '',
+    isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('tool.call', async () => ({ result: 'mock' }))
+  await $.tool.call({ tool: 'Bash', command: 'make' })
+  expect(observed).toEqual(downstream)
+})
