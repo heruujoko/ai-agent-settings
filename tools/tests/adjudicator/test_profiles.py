@@ -34,6 +34,17 @@ class BuiltinTests(unittest.TestCase):
     def test_default_is_developer(self):
         self.assertEqual(profiles.DEFAULT, "developer")
 
+    def test_developer_guidance_covers_routine_work_and_limits(self):
+        guidance = profiles.BUILTIN["developer"].lower()
+        for term in ("agent-stack-delegate route or run", "codex exec", "claude -p",
+                     "omp -p", "agy", "handoff file", "without a sandbox",
+                     "/tmp", "$tmpdir", "scratchpad", "emulators and simulators",
+                     "installing builds", "end-to-end tests", "test fixtures",
+                     "staging or test", "test-account credentials", "production",
+                     "real user data", "destructive", "credentials elsewhere"):
+            with self.subTest(term=term):
+                self.assertIn(term, guidance)
+
 
 class LoadTests(ManagedHomeTestCase):
     def test_missing_file_defaults_to_developer(self):

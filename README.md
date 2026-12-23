@@ -191,7 +191,9 @@ Both the adjudicator hook and `agent-stack-delegate` read configuration and stat
 | Codex CLI | `--codex` | `~/.codex/agent-stack/` |
 | Oh My Pi | `--omp` | `~/.omp/agent-stack/` |
 
-On Claude Code, typing `/l3` adds `--autonomous` to `--claude` for that session: routine local work and scoped delegation prompt less, while critical actions still go to you. `/l3 off`, `/clear`, or ending the session restores strict checks. Other harnesses and separate delegate processes stay strict.
+The developer profile treats scoped local agent delegation, the agent's own temporary files, local emulator work, and dedicated staging or test fixtures as routine, subject to the security rules. Production systems or data, real user data, credential exposure, and destructive effects still require asking or rejection.
+
+On Claude Code, typing `/l3` adds `--autonomous` to `--claude` for that session: additional recoverable local work prompts less, while critical actions still go to you. `/l3 off`, `/clear`, or ending the session restores normal profile checks. Other harnesses and separate delegate processes do not inherit autonomous mode.
 
 ## Cross-harness delegation routing (`agent-stack-delegate`)
 
