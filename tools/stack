@@ -6,6 +6,7 @@ import filecmp
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -81,6 +82,7 @@ def build_agy(out_dir: Path, delegate_bin: Path | None = None) -> Path:
     copy_file_clean(REPO_ROOT / "harnesses" / "agy" / "hooks.json", dest / "hooks.json")
     copy_tree_clean(REPO_ROOT / "skills", dest / "skills")
     copy_tree_clean(REPO_ROOT / "hooks" / "adjudicator", dest / "hooks" / "adjudicator")
+    copy_file_clean(REPO_ROOT / "hooks" / "visual-verify-guard.py", dest / "hooks" / "visual-verify-guard.py")
     copy_file_clean(delegate_bin, dest / "bin" / DELEGATE_BIN_NAME)
     return dest
 
@@ -116,6 +118,7 @@ def build_claude(out_dir: Path, delegate_bin: Path | None = None) -> Path:
     )
     copy_tree_clean(REPO_ROOT / "hooks" / "adjudicator", dest / "hooks" / "adjudicator")
     copy_tree_clean(REPO_ROOT / "skills", dest / "skills")
+    copy_file_clean(REPO_ROOT / "hooks" / "visual-verify-guard.py", dest / "hooks" / "visual-verify-guard.py")
     copy_file_clean(delegate_bin, dest / "bin" / DELEGATE_BIN_NAME)
     return dest
 
@@ -134,6 +137,7 @@ def build_codex(out_dir: Path, delegate_bin: Path | None = None) -> Path:
     copy_tree_clean(REPO_ROOT / "agents", dest / "agents")
     copy_tree_clean(REPO_ROOT / "hooks" / "adjudicator", dest / "hooks" / "adjudicator")
     copy_file_clean(REPO_ROOT / "AGENTS.md", dest / "AGENTS.md")
+    copy_file_clean(REPO_ROOT / "hooks" / "visual-verify-guard.py", dest / "hooks" / "visual-verify-guard.py")
     copy_file_clean(delegate_bin, dest / "bin" / DELEGATE_BIN_NAME)
     return dest
 
@@ -149,7 +153,9 @@ def build_omp(out_dir: Path, delegate_bin: Path | None = None) -> Path:
     copy_file_clean(REPO_ROOT / "harnesses" / "omp" / "manifest.json", dest / "manifest.json")
     copy_tree_clean(REPO_ROOT / "skills", dest / "skills")
     copy_tree_clean(REPO_ROOT / "agents", dest / "agents")
+    copy_tree_clean(REPO_ROOT / "harnesses" / "omp" / "extensions", dest / "extensions")
     copy_file_clean(REPO_ROOT / "AGENTS.md", dest / "AGENTS.md")
+    copy_file_clean(REPO_ROOT / "hooks" / "visual-verify-guard.py", dest / "hooks" / "visual-verify-guard.py")
     copy_file_clean(delegate_bin, dest / "bin" / DELEGATE_BIN_NAME)
     return dest
 
@@ -172,10 +178,11 @@ def cmd_build(args: argparse.Namespace) -> int:
     return 0
 
 
-def install_managed_files(src_dir: Path, dst_dir: Path, key: str = "files") -> list[str]:
+def install_managed_files(src_dir: Path, dst_dir: Path, key: str = "files",
+                          manifest_name: str = MANIFEST_FILENAME) -> list[str]:
     """Copy top-level files from src_dir into dst_dir and record them in a manifest."""
     dst_dir.mkdir(parents=True, exist_ok=True)
-    manifest_path = dst_dir / MANIFEST_FILENAME
+    manifest_path = dst_dir / manifest_name
 
     previous: list[str] = []
     if manifest_path.is_file():
@@ -481,7 +488,10 @@ def install_codex_agents(src: Path, dst: Path) -> None:
             if digest != previous.get(entry.name) and not (entry.name in legacy_names and filecmp.cmp(target, entry, shallow=False)):
                 print(f"WARNING: preserving untracked or modified agent {target}", file=sys.stderr)
                 continue
-        copy_file_clean(entry, target)
+        if entry.name == "visual-verifier.md":
+            target.write_text(entry.read_text(encoding="utf-8").replace("model: haiku\n", "", 1), encoding="utf-8")
+        else:
+            copy_file_clean(entry, target)
         current[entry.name] = hashlib.sha256(target.read_bytes()).hexdigest()
     # Do not remove stale files: their contents may have been customized.
     manifest.write_text(json.dumps({"name": "agent-stack", "files": list(current), "hashes": current}, indent=2) + "\n", encoding="utf-8")
@@ -635,6 +645,109 @@ def remove_codex_jev_hooks(home: Path) -> None:
                   f"config.toml; remove them with codex's /hooks (or edit the [[hooks.{event}]] "
                   "tables out of the file) and restart codex.", file=sys.stderr)
 
+def install_visual_files(src: Path, dst: Path) -> None:
+    """Protect untracked or modified files before using the managed installer."""
+    manifest = dst / ".agent-stack-visual-manifest.json"
+    if manifest.is_symlink():
+        raise RuntimeError(f"visual guard manifest {manifest} is a symlink; preserving it")
+    try:
+        hashes = json.loads(manifest.read_text(encoding="utf-8")).get("hashes", {})
+    except FileNotFoundError:
+        hashes = {}
+    except (OSError, ValueError):
+        raise RuntimeError(f"cannot read visual guard manifest {manifest}; preserving files")
+    for source in src.iterdir():
+        if not source.is_file() or source.name.startswith("."):
+            continue
+        target = dst / source.name
+        if target.exists() or target.is_symlink():
+            if target.is_symlink() or not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != hashes.get(source.name):
+                raise RuntimeError(f"untracked or modified visual guard file {target}; preserving it")
+    install_managed_files(src, dst, manifest_name=manifest.name)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["hashes"] = {name: hashlib.sha256((dst / name).read_bytes()).hexdigest() for name in data["files"]}
+    manifest.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def uninstall_visual_files(dst: Path) -> None:
+    manifest = dst / ".agent-stack-visual-manifest.json"
+    if manifest.is_symlink():
+        return
+    try:
+        hashes = json.loads(manifest.read_text(encoding="utf-8"))["hashes"]
+        if not isinstance(hashes, dict):
+            return
+        for name, digest in hashes.items():
+            if Path(name).name != name:
+                continue
+            target = dst / name
+            if target.is_file() and not target.is_symlink() and hashlib.sha256(target.read_bytes()).hexdigest() == digest:
+                target.unlink()
+        manifest.unlink()
+    except (OSError, ValueError, KeyError):
+        return
+
+
+def install_visual_codex(bundle: Path, home: Path) -> None:
+    path = home / ".codex" / "hooks.json"
+    marker = home / ".codex" / "agent-stack" / "visual-hook.json"
+    hook_dir = home / ".codex" / "agent-stack" / "hooks"
+    data = read_codex_user_hooks(path)
+    created_file = not path.exists()
+    created_hooks = "hooks" not in data
+    events = data.setdefault("hooks", {})
+    created_event = "PreToolUse" not in events
+    target = hook_dir / "visual-verify-guard.py"
+    entry = {"matcher": "*", "hooks": [{"type": "command", "command": f"python3 -I {shlex.quote(str(target))} --codex"}]}
+    if marker.is_symlink():
+        raise RuntimeError(f"visual hook marker {marker} is a symlink; preserving it")
+    if marker.exists():
+        try:
+            ownership = json.loads(marker.read_text(encoding="utf-8"))
+            old = ownership["entry"]
+            if old in events.get("PreToolUse", []):
+                events["PreToolUse"].remove(old)
+            created_file = ownership.get("created_file", False)
+            created_hooks = ownership.get("created_hooks", False)
+            created_event = ownership.get("created_event", False)
+        except (OSError, ValueError, KeyError):
+            raise RuntimeError(f"cannot read ownership marker {marker}; preserving hooks")
+    elif entry in events.get("PreToolUse", []):
+        raise RuntimeError(f"untracked visual hook in {path}; preserving it")
+    install_visual_files(bundle / "hooks", hook_dir)
+    events.setdefault("PreToolUse", []).append(entry)
+    write_codex_user_hooks(path, data)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"entry": entry, "created_file": created_file, "created_hooks": created_hooks, "created_event": created_event}) + "\n", encoding="utf-8")
+    print("Trust the agent-stack visual verifier hook in Codex using /hooks; untrusted hooks are skipped.")
+
+
+def uninstall_visual_codex(home: Path) -> None:
+    path = home / ".codex" / "hooks.json"
+    marker = home / ".codex" / "agent-stack" / "visual-hook.json"
+    if not marker.is_file() or marker.is_symlink():
+        return
+    try:
+        ownership = json.loads(marker.read_text(encoding="utf-8"))
+        data = read_codex_user_hooks(path)
+        events = data.setdefault("hooks", {})
+        groups = events.get("PreToolUse", [])
+        if ownership["entry"] in groups:
+            groups.remove(ownership["entry"])
+        if not groups and ownership.get("created_event"):
+            events.pop("PreToolUse", None)
+        if not events and ownership.get("created_hooks"):
+            data.pop("hooks", None)
+        if ownership.get("created_file") and data in ({}, {"hooks": {}}):
+            if path.exists(): path.unlink()
+        else:
+            write_codex_user_hooks(path, data)
+        marker.unlink()
+        uninstall_visual_files(home / ".codex" / "agent-stack" / "hooks")
+    except (OSError, ValueError, KeyError, RuntimeError):
+        print(f"WARNING: cannot safely remove visual hook in {path}", file=sys.stderr)
+
+
 def install_codex(out_dir: Path, home: Path, delegate_bin: Path | None = None,
                   skip_plugin_cli: bool = False) -> None:
     bundle = out_dir / "codex"
@@ -676,16 +789,14 @@ def install_codex(out_dir: Path, home: Path, delegate_bin: Path | None = None,
         codex_cli(home, "marketplace", "add", str(marketplace), "--json")
         codex_cli(home, "add", CODEX_PLUGIN_ID, "--json")
         migrate_codex_skills(home, bundle)
-    if skip_plugin_cli:
-        install_managed_files(bundle / "agents", home / ".codex" / "agents")
-    else:
-        install_codex_agents(bundle / "agents", home / ".codex" / "agents")
+    install_codex_agents(bundle / "agents", home / ".codex" / "agents")
     copy_if_missing(bundle / "AGENTS.md", home / ".codex" / "AGENTS.md")
     if skip_plugin_cli:
         install_delegate_binary(bundle, home, "codex")
     else:
         install_codex_binary(bundle, home)
     remove_codex_jev_hooks(home)
+    install_visual_codex(bundle, home)
     print(f"installed codex -> {home / '.codex'}")
 
 
@@ -696,6 +807,8 @@ def install_omp(out_dir: Path, home: Path, delegate_bin: Path | None = None) -> 
 
     install_managed_skills(bundle, home / ".omp" / "agent" / "skills", set(), "omp")
     install_managed_files(bundle / "agents", home / ".omp" / "agent" / "agents")
+    install_visual_files(bundle / "extensions", home / ".omp" / "agent" / "extensions")
+    install_visual_files(bundle / "hooks", home / ".omp" / "agent-stack" / "hooks")
     copy_if_missing(bundle / "AGENTS.md", home / ".omp" / "agent" / "AGENTS.md")
     install_delegate_binary(bundle, home, "omp")
     print(f"installed omp -> {home / '.omp' / 'agent'}")
@@ -706,23 +819,12 @@ def cmd_install(args: argparse.Namespace) -> int:
     home = Path(args.home).resolve()
     harnesses = selected_harnesses(args.harness)
 
-    # Compile delegate binary at most once if any selected bundle needs building
-    delegate_bin: Path | None = None
-    needs_build = "codex" in harnesses or "claude" in harnesses or any(
-        not (out_dir / name).is_dir()
-        or not (out_dir / name / "bin" / DELEGATE_BIN_NAME).is_file()
-        for name in harnesses
-    )
-    if needs_build:
-        delegate_bin = build_delegate_binary(out_dir)
+    # Compile once for the refreshed bundles.
+    delegate_bin = build_delegate_binary(out_dir)
 
-    # Always rebuild Codex and Claude: codex's bundle is the source of the native
-    # plugin, and a stale bundle must not be reused on upgrade even when an older
-    # dist directory and delegate binary already exist.
-    if "codex" in harnesses:
-        build_codex(out_dir, delegate_bin=delegate_bin)
-    if "claude" in harnesses:
-        build_claude(out_dir, delegate_bin=delegate_bin)
+    # Refresh every bundle so upgrades install the current hooks and adapters.
+    for name in harnesses:
+        BUILDERS[name](out_dir, delegate_bin=delegate_bin)
 
     for name in harnesses:
         if name == "agy":
@@ -761,6 +863,7 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
             print("uninstalled claude")
         elif name == "codex":
             remove_codex_jev_hooks(home)
+            uninstall_visual_codex(home)
             if not args.skip_plugin_cli:
                 if codex_marketplace_is_ours(home):
                     result = codex_cli(home, "list", "--json")
@@ -771,10 +874,7 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
             skills_dst = home / ".codex" / "skills"
             if args.skip_plugin_cli and not skills_dst.is_symlink():
                 uninstall_managed_entries(skills_dst, "skills", is_dir=True)
-            if args.skip_plugin_cli:
-                uninstall_managed_entries(home / ".codex" / "agents", "files", is_dir=False)
-            else:
-                uninstall_codex_agents(home / ".codex" / "agents")
+            uninstall_codex_agents(home / ".codex" / "agents")
             if args.skip_plugin_cli:
                 uninstall_delegate_binary("codex", home)
             else:
@@ -785,6 +885,8 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
             if not skills_dst.is_symlink():
                 uninstall_managed_entries(skills_dst, "skills", is_dir=True)
             uninstall_managed_entries(home / ".omp" / "agent" / "agents", "files", is_dir=False)
+            uninstall_visual_files(home / ".omp" / "agent" / "extensions")
+            uninstall_visual_files(home / ".omp" / "agent-stack" / "hooks")
             uninstall_delegate_binary("omp", home)
             print("uninstalled omp")
     return 0

@@ -11,6 +11,7 @@ actual jev verdict.
 import json
 import math
 import os
+import re
 import sys
 import urllib.request
 
@@ -264,9 +265,32 @@ def real_post(body, cfg):
     return extract_answer(data, cfg["provider"])
 
 
+def hook_off(harness):
+    """The persistent switch belongs only to installed Claude and Agy hooks."""
+    return os.path.exists(os.path.join(profiles.store_dir(harness=harness), "hook-off"))
+
+
+def changes_hook_switch(payload):
+    """Require consent for visible switch mutations before permission fast paths."""
+    tool = payload.get("tool_name", "")
+    inputs = payload.get("tool_input") or {}
+    if not isinstance(inputs, dict):
+        return False
+    # Treat a reference in an edit-capable tool conservatively; reads remain reads.
+    raw = json.dumps(inputs, default=str, ensure_ascii=False)
+    if "hook-off" in raw and tool not in ("Read", "read_file", "view_file", "Glob", "Grep", "grep_search", "find_by_name", "list_dir"):
+        return True
+    if tool not in ("Bash", "run_command"):
+        return False
+    command = inputs.get("command", inputs.get("CommandLine", ""))
+    return isinstance(command, str) and bool(re.search(r"(?:^|[/\s])toggle\.py(?:[\s'\"]|$).*?\b(?:on|off)\b", command))
+
+
 def evaluate_native(payload, cfg, post, profile=None, harness="claude", home=None,
                     autonomous=False):
     """Return decision, reason, and whether explicit native consent may resolve an ask."""
+    if harness in ("claude", "agy") and changes_hook_switch(payload):
+        return "ask", "changing jev hook state requires permission", False
     if profile is None:
         profile = profiles.load(home=home, harness=harness)  # raises on corrupt storage -> ask via main()
     tool = payload.get("tool_name", "")
@@ -386,7 +410,12 @@ def main():
     harness = "codex" if mode == "codex-permission" else (
         mode if mode in ("agy", "codex", "omp") else "claude")
     try:
+        if mode in ("claude", "agy") and hook_off(harness):
+            return
         normalized = normalize_payload(payload, harness=harness)
+        if mode in ("claude", "agy") and changes_hook_switch(normalized):
+            emit("ask", "changing jev hook state requires permission", mode=mode)
+            return
         cfg = load_config(harness=harness)
         posted = False
 
