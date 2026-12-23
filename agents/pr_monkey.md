@@ -63,6 +63,10 @@ The PR monkey is not a free-roaming fixer. It is a PR maintenance specialist.
   bypass research, coding, or QA.
 - Keep PR descriptions and replies factual. Do not claim validation that did
   not happen.
+- Include main's `## Verification Evidence` section verbatim, and keep it when
+  editing the body. If the project has local evidence verification (for example
+  `.agi/verification/`) and main supplied no evidence or reason for its absence,
+  report that to main before creating the PR.
 - Never merge a PR without explicit human consent relayed by main.
 
 ## When to Stop and Escalate
