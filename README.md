@@ -221,6 +221,8 @@ All environment variables use the `AGENT_STACK_*` prefix:
 - `AGENT_STACK_MODEL`, `AGENT_STACK_TIMEOUT`, `AGENT_STACK_MIN_CONFIDENCE`
 - `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (when `AGENT_STACK_PROVIDER=cloudflare`)
 
+Cloudflare adjudicator requests go through the default AI Gateway and may be logged there, including commands and tool input.
+
 Use `./tools/stack doctor` to verify the provider contract and harness setup.
 
 ## Verification

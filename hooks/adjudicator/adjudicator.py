@@ -252,6 +252,8 @@ def extract_answer(data, provider):
 
 def real_post(body, cfg):
     headers = {"Content-Type": "application/json"}
+    if cfg["provider"] == "cloudflare":
+        headers["cf-aig-gateway-id"] = "default"
     if cfg["api_key"]:
         headers["Authorization"] = f"Bearer {cfg['api_key']}"
     target_url = cfg.get("endpoint") or cfg.get("jev_url")

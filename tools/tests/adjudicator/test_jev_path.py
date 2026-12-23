@@ -137,6 +137,29 @@ class RealPostTests(HomeTestCase):
             {"model": "jev-1.13.0", "answers": {"verdict": answer},
              "usage": {"input_tokens": 62}}).encode())
 
+    def test_default_gateway_header_only_for_cloudflare(self):
+        cf_cfg = load_config(env={"AGENT_STACK_PROVIDER": "cloudflare",
+                                  "CLOUDFLARE_ACCOUNT_ID": "acc123",
+                                  "CLOUDFLARE_API_TOKEN": "cf-token"}, home=self.home)
+        verdict = {"type": "choice", "choice": "allowed", "confidence": 0.99}
+        for cfg in (self.cfg, cf_cfg):
+            with self.subTest(provider=cfg["provider"]):
+                captured = {}
+
+                def fake_urlopen(req, timeout=None):
+                    captured.update({k.lower(): v for k, v in req.header_items()})
+                    data = {"answers": {"verdict": verdict}}
+                    if cfg["provider"] == "cloudflare":
+                        data = {"success": True, "errors": [], "result": data}
+                    return io.BytesIO(json.dumps(data).encode())
+
+                with patch("adjudicator.urllib.request.urlopen", fake_urlopen):
+                    self.assertEqual(real_post({"model": cfg["model"]}, cfg), verdict)
+                if cfg["provider"] == "cloudflare":
+                    self.assertEqual(captured.get("cf-aig-gateway-id"), "default")
+                else:
+                    self.assertNotIn("cf-aig-gateway-id", captured)
+
     def test_posts_and_extracts_verdict(self):
         captured = {}
 
