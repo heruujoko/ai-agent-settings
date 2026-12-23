@@ -258,9 +258,16 @@ the PR description under `## Verification Evidence`:
 - Evidence comes from a run against the commit in the PR. Re-run and replace it when a later
   push changes the verified behavior.
 - Redact tokens, credentials, and personal data.
-- Embed images only by the hosting method the project documents. Never commit evidence
-  binaries or pick an external host yourself. With no documented method, list the local
-  file paths in the PR and ask the user to attach them.
+- Embed images only by the hosting method the project documents. Do not commit evidence
+  binaries unless that method does, and never pick an external host yourself. With no
+  documented method, list the local file paths in the PR and ask the user to attach them.
+- For images committed to a private repository, link
+  `https://github.com/<owner>/<repo>/blob/<commit-sha>/<path-to-image>?raw=true`. Avoid
+  `raw.githubusercontent.com`: it can pass an authenticated check yet return 404 to PR
+  viewers.
+- Before calling visual evidence complete, compare the URL format with a recent PR in the
+  same repository and verify the screenshot renders in the PR body. An HTTP check alone is
+  not enough; if you cannot view the rendered body, ask the user to confirm.
 - If verification cannot run, or does not apply (docs-only or similar), say which and why in
   the same section. Never substitute unit-test output or invented results. A required run
   that could not happen leaves the criterion unverified, so report it before opening the PR.

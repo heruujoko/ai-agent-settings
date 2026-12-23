@@ -116,7 +116,8 @@ evidence skill such as `local-e2e-verification` or `pr-visual-evidence`, or a re
 current commit, following the `codework` **Local Verification Evidence** gate:
 
 - **UI changes:** local screenshots, hosted only as the project documents; otherwise list
-  the local paths for the user to attach.
+  the local paths for the user to attach. Follow the gate's image URL format and check that
+  each image renders in the PR body.
 - **API or logic changes:** one block per case with the `curl` command (secrets as
   `$TOKEN` placeholders), expected result, actual status and body, and DB state for
   mutations.
