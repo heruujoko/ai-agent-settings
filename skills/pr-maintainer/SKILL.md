@@ -189,6 +189,11 @@ PR descriptions should include:
 - impact on users or developers
 - root cause when the PR is a fix
 - validation performed
+- `## Verification Evidence` when the project has local evidence verification (a
+  `.agi/verification/` directory, an evidence skill, or a documented requirement): local
+  screenshots for UI changes, `curl` request/response test cases for API or logic changes.
+  Follow the `codework` **Local Verification Evidence** gate, and refresh the section after
+  a push that changes the verified behavior
 
 ## Output Expectations
 

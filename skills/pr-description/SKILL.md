@@ -18,7 +18,7 @@ Generate a professional, copyable markdown PR description by analyzing the curre
    - Summary section
    - Changes by category
    - Testing checklist
-   - Screenshots/notes placeholder
+   - Verification evidence and notes
 
 ## Execution Steps
 
@@ -99,14 +99,32 @@ Format:
 - [ ] No console errors
 - [ ] Linting passes
 
-## Screenshots
-<!-- Add screenshots if UI changes -->
+## Verification Evidence
+<!-- See "Verification Evidence" below -->
 
 ## Notes
 <!-- Any additional context for reviewers -->
 
 ---
 ````
+
+### Verification Evidence
+
+If the project has local evidence verification (a `.agi/verification/` directory, an
+evidence skill such as `local-e2e-verification` or `pr-visual-evidence`, or a requirement in
+`AGENTS.md` / `CLAUDE.md`), this section is mandatory. Fill it with real results from the
+current commit, following the `codework` **Local Verification Evidence** gate:
+
+- **UI changes:** local screenshots, hosted only as the project documents; otherwise list
+  the local paths for the user to attach. Follow the gate's image URL format and check that
+  each image renders in the PR body.
+- **API or logic changes:** one block per case with the `curl` command (secrets as
+  `$TOKEN` placeholders), expected result, actual status and body, and DB state for
+  mutations.
+
+If it did not run, say why. Never invent results, and only tick Testing boxes for checks
+that actually ran. In a project without local verification, keep screenshots for UI changes
+and otherwise drop the section.
 
 ### Step 4: Display Results
 

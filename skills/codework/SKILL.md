@@ -90,6 +90,7 @@ dispatch one `implementer` via the **Unified Delegation Protocol** below (cross-
 Main reviews the exact diff and reruns the check before reporting. No design doc, plan
 file, or full 8-step ceremony. Report each criterion as passed, failed, or unverified
 with evidence or reason, and disclose unmet definition-of-done checks. Then stop.
+If the work ends in a PR, the **Local Verification Evidence** gate still applies.
 
 **NEVER take the short path without a written plan first ("no shortpath without
 planning").** The SHORT lane is a shortcut for delegation ceremony, not for design. Before
@@ -233,6 +234,47 @@ tests pass. Delegate and subagent reports are secondhand and can contradict each
 
 ---
 
+## Local Verification Evidence (PR gate, every route)
+
+This gate applies to any work that ends in a PR, short or full, when the target project has
+local evidence verification. Check during Step 0 for any of:
+
+- a `.agi/verification/` directory (check the package directory too, not only the repo root);
+- a project skill that verifies end to end or captures evidence (for example
+  `local-e2e-verification` or `pr-visual-evidence`);
+- an evidence requirement in the project's `AGENTS.md` / `CLAUDE.md`.
+
+If any is present, the definition of done includes running it and putting the evidence in
+the PR description under `## Verification Evidence`:
+
+| Change touches | Required evidence |
+|---|---|
+| UI, navigation, visual behavior | Local screenshots of the changed screens, each opened and checked before use |
+| API, business logic, auth, database | `curl` test cases: request, expected and actual status/body for happy path and key error cases; resulting DB state for mutations |
+| Both | Both |
+
+- The project's skill and docs decide how to run, capture, host, and tear down. They win
+  over this table where they ask for more.
+- Evidence comes from a run against the commit in the PR. Re-run and replace it when a later
+  push changes the verified behavior.
+- Redact tokens, credentials, and personal data.
+- Embed images only by the hosting method the project documents. Do not commit evidence
+  binaries unless that method does, and never pick an external host yourself. With no
+  documented method, list the local file paths in the PR and ask the user to attach them.
+- For images committed to a private repository, link
+  `https://github.com/<owner>/<repo>/blob/<commit-sha>/<path-to-image>?raw=true`. Avoid
+  `raw.githubusercontent.com`: it can pass an authenticated check yet return 404 to PR
+  viewers.
+- Before calling visual evidence complete, compare the URL format with a recent PR in the
+  same repository and verify the screenshot renders in the PR body. An HTTP check alone is
+  not enough; if you cannot view the rendered body, ask the user to confirm.
+- If verification cannot run, or does not apply (docs-only or similar), say which and why in
+  the same section. Never substitute unit-test output or invented results. A required run
+  that could not happen leaves the criterion unverified, so report it before opening the PR.
+- With no local evidence verification in the project, this gate does not apply.
+
+---
+
 ## The 8-Step Flow
 
 Only after Step 0 routes to **FULL FLOW**.
@@ -373,6 +415,8 @@ verified complete; report them explicitly rather than claiming completion.
    - Run `security-audit` scoped to the diff.
    - Re-run the test suite and smoke check yourself.
    - Apply `feature-maze` and `observability-by-design` lenses to changed lines.
+   - Run the project's local evidence verification, if any, and keep the screenshots or
+     `curl` results for the PR (see **Local Verification Evidence**).
    - Block only on defects in changed lines (at most 3 blockers with `file:line` + failure scenario).
 
 #### After Review: Triage Loop-Back
@@ -396,7 +440,9 @@ If there are no blockers → proceed to Step 7.
 1. Main structures commits cleanly (`atomic-change`) and owns the merge decision.
 2. Use `--role ops` for read-only git/PR queries if helpful.
 3. Dispatch `pr_monkey` (per `pr-maintainer`) to push, create/update the PR with a clear
-   title, description, labels, and linked issue, and request reviews.
+   title, description, labels, and linked issue, and request reviews. When the **Local
+   Verification Evidence** gate applies, main hands `pr_monkey` the finished
+   `## Verification Evidence` section to include verbatim.
 4. Review feedback follows the `pr-maintainer` loop: `pr_monkey` triages, main decides fix
    or decline, the implementer fixes, main verifies and commits, then main dispatches
    `pr_monkey` with the closure ledger to push, reply, resolve, and re-request review.
