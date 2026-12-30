@@ -266,7 +266,7 @@ def real_post(body, cfg):
 
 
 def hook_off(harness):
-    """The persistent switch belongs only to installed Claude and Agy hooks."""
+    """The persistent switch belongs only to installed Claude, Agy, and OMP hooks."""
     return os.path.exists(os.path.join(profiles.store_dir(harness=harness), "hook-off"))
 
 
@@ -289,7 +289,7 @@ def changes_hook_switch(payload):
 def evaluate_native(payload, cfg, post, profile=None, harness="claude", home=None,
                     autonomous=False):
     """Return decision, reason, and whether explicit native consent may resolve an ask."""
-    if harness in ("claude", "agy") and changes_hook_switch(payload):
+    if harness in ("claude", "agy", "omp") and changes_hook_switch(payload):
         return "ask", "changing jev hook state requires permission", False
     if profile is None:
         profile = profiles.load(home=home, harness=harness)  # raises on corrupt storage -> ask via main()
@@ -410,10 +410,10 @@ def main():
     harness = "codex" if mode == "codex-permission" else (
         mode if mode in ("agy", "codex", "omp") else "claude")
     try:
-        if mode in ("claude", "agy") and hook_off(harness):
+        if mode in ("claude", "agy", "omp") and hook_off(harness):
             return
         normalized = normalize_payload(payload, harness=harness)
-        if mode in ("claude", "agy") and changes_hook_switch(normalized):
+        if mode in ("claude", "agy", "omp") and changes_hook_switch(normalized):
             emit("ask", "changing jev hook state requires permission", mode=mode)
             return
         cfg = load_config(harness=harness)

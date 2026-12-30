@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Enable or disable the jev permission hook for Claude and Antigravity."""
+"""Enable or disable the jev permission hook for Claude, Antigravity, and OMP."""
 import argparse
 from pathlib import Path
 
@@ -7,9 +7,9 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('on', 'off', 'status'))
-    parser.add_argument('--harness', choices=('claude', 'agy', 'all'), default='all')
+    parser.add_argument('--harness', choices=('claude', 'agy', 'omp', 'all'), default='all')
     args = parser.parse_args()
-    harnesses = {'claude': '.claude', 'agy': '.gemini'}
+    harnesses = {'claude': '.claude', 'agy': '.gemini', 'omp': '.omp'}
     for name, directory in harnesses.items():
         if args.harness not in ('all', name):
             continue

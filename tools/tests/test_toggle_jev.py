@@ -43,24 +43,35 @@ class ToggleTest(unittest.TestCase):
     def test_toggle_per_harness_and_default(self):
         self.assertIn('claude: on', self.toggle('status'))
         self.assertIn('agy: on', self.toggle('status'))
+        self.assertIn('omp: on', self.toggle('status'))
         self.toggle('off', '--harness', 'claude')
         self.assertTrue((self.home / '.claude/agent-stack/hook-off').is_file())
         self.assertIn('agy: on', self.toggle('status'))
+        self.assertIn('omp: on', self.toggle('status'))
+        self.toggle('off', '--harness', 'omp')
+        self.assertTrue((self.home / '.omp/agent-stack/hook-off').is_file())
+        self.toggle('on', '--harness', 'omp')
+        self.assertFalse((self.home / '.omp/agent-stack/hook-off').exists())
         self.toggle('off')
         self.assertTrue((self.home / '.gemini/agent-stack/hook-off').is_file())
+        self.assertTrue((self.home / '.omp/agent-stack/hook-off').is_file())
         self.toggle('on', '--harness', 'agy')
         self.assertIn('claude: off', self.toggle('status'))
         self.assertIn('agy: on', self.toggle('status'))
+        self.assertIn('omp: off', self.toggle('status'))
         self.toggle('on')
         self.assertIn('claude: on', self.toggle('status'))
+        self.assertFalse((self.home / '.omp/agent-stack/hook-off').exists())
 
     def test_disabled_neutral_even_if_config_invalid(self):
         self.toggle('off')
         self.env['AGENT_STACK_PROVIDER'] = 'invalid'
         self.assertEqual('', self.hook('claude', {'tool_name': 'Bash', 'tool_input': {'command': 'make'}}))
         self.assertEqual('', self.hook('agy', {'toolCall': {'name': 'run_command', 'args': {'CommandLine': 'make'}}}))
+        self.assertEqual('', self.hook('omp', {'tool_name': 'Bash', 'tool_input': {'command': 'make'}}))
         self.assertEqual('', self.hook('claude', {'tool_name': 'Bash', 'tool_input': {'command': 'make'}}, True))
-        for mode, payload in [('claude', {'tool_name': 'Bash'}), ('agy', {'toolCall': {'name': 'run_command'}})]:
+        for mode, payload in [('claude', {'tool_name': 'Bash'}), ('agy', {'toolCall': {'name': 'run_command'}}),
+                              ('omp', {'tool_name': 'Bash'})]:
             proc = subprocess.run([sys.executable, '-I', str(ROOT / 'hooks/adjudicator/adjudicator.py'), '--' + mode],
                                   input=json.dumps(payload), text=True, capture_output=True, env=self.env)
             self.assertEqual((0, ''), (proc.returncode, proc.stdout))
@@ -82,6 +93,12 @@ class ToggleTest(unittest.TestCase):
         self.assertEqual('ask', result[0])
         result = json.loads(self.hook('agy', {'toolCall': {'name': 'run_command', 'args': {'CommandLine': 'python3 /tmp/toggle.py off'}}}))
         self.assertEqual('force_ask', result['decision'])
+        result = json.loads(self.hook('omp', {'tool_name': 'Bash', 'tool_input': {'command': 'python3 /tmp/toggle.py off'}}))
+        self.assertEqual('ask', result['decision'])
+        self.assertFalse(result['respect_saved_permission'])
+        result = json.loads(self.hook('omp', {'tool_name': 'Write', 'tool_input': {'file_path': '~/.omp/agent-stack/hook-off', 'content': ''}}))
+        self.assertEqual('ask', result['decision'])
+        self.assertFalse(result['respect_saved_permission'])
 
     def test_status_is_not_forced(self):
         cfg = adjudicator.load_config(env=self.env, home=str(self.home))
