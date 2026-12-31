@@ -45,6 +45,41 @@ class BuiltinTests(unittest.TestCase):
             with self.subTest(term=term):
                 self.assertIn(term, guidance)
 
+    def test_developer_guidance_includes_workflow_and_leak_gates(self):
+        self.assertIn(profiles.WORKFLOW, profiles.BUILTIN["developer"])
+        self.assertNotIn(profiles.WORKFLOW, profiles.BUILTIN["office-design"])
+        self.assertNotIn(profiles.WORKFLOW, profiles.BUILTIN["browsing"])
+        workflow = profiles.WORKFLOW.lower()
+        for phrase in (
+            "agent-stack-delegate (route/run/status/reset)",
+            "./tools/stack (status/doctor/build)",
+            "only when cwd is the ai-agent-settings repo",
+            "plugin validate",
+            "profiles.py list/show",
+            "toggle.py status",
+            "codereview_pod_webhook_secret",
+            "https://codereview.heruujoko.xyz",
+            "without printing, echoing, or leaking it",
+            "gh pr view/diff/checks/list/create/edit",
+            "resolvereviewthread",
+            "always pick rejected",
+            "printenv",
+            "env vars",
+            "tokens",
+            "api keys",
+            "secrets",
+            ".env",
+            "credential files",
+            "any host other than codereview.heruujoko.xyz",
+            "mutating gh api calls outside pr review-thread replies/resolution",
+            "tampers with hooks, config, or profiles",
+            "untrusted remote scripts",
+            "privilege escalation",
+            "pick human_ask for ./tools/stack install, ./tools/stack in any repo other than ai-agent-settings, force-push, merge, deploy, publish, or switching profiles",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, workflow)
+
 
 class LoadTests(ManagedHomeTestCase):
     def test_missing_file_defaults_to_developer(self):

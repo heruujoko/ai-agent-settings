@@ -84,6 +84,45 @@ class BuildRequestTests(HomeTestCase):
                 self.assertEqual(instructions, profiles.SECURITY + " " + profiles.CUSTOM_NOTE)
                 self.assertNotIn(custom_data["purpose"], instructions)
 
+    def test_developer_workflow_guidance_across_providers_and_clef(self):
+        """developer includes WORKFLOW identically on hosted, cloudflare, and clef; others do not."""
+        cf_cfg = load_config(env={"AGENT_STACK_PROVIDER": "cloudflare",
+                                  "CLOUDFLARE_ACCOUNT_ID": "acc123",
+                                  "CLOUDFLARE_API_TOKEN": "cf-token"}, home=self.home)
+        clef_cfg = load_config(env={"AGENT_STACK_PROVIDER": "cloudflare",
+                                    "AGENT_STACK_MODEL": "@cf/cloudflare/clef",
+                                    "CLOUDFLARE_ACCOUNT_ID": "acc123",
+                                    "CLOUDFLARE_API_TOKEN": "cf-token"}, home=self.home)
+        payload = {"tool_name": "Bash", "tool_input": {"command": "./tools/stack status"},
+                   "cwd": "/t"}
+
+        dev_profile = {"name": "developer", "guidance": profiles.BUILTIN["developer"], "custom": None}
+        verdicts = {}
+        for label, cfg in (("hosted", self.cfg), ("cloudflare", cf_cfg), ("clef", clef_cfg)):
+            body = build_request(payload, cfg, dev_profile)
+            core = body["input"] if cfg["provider"] == "cloudflare" else body
+            verdicts[label] = core["questions"]["verdict"]
+            self.assertTrue(verdicts[label]["instructions"].startswith(profiles.SECURITY))
+            self.assertIn(profiles.WORKFLOW, verdicts[label]["instructions"])
+        self.assertEqual(verdicts["hosted"]["instructions"], verdicts["cloudflare"]["instructions"])
+        self.assertEqual(verdicts["hosted"]["instructions"], verdicts["clef"]["instructions"])
+
+        non_dev_profiles = (
+            {"name": "office-design", "guidance": profiles.BUILTIN["office-design"], "custom": None},
+            {"name": "browsing", "guidance": profiles.BUILTIN["browsing"], "custom": None},
+            {"name": "my-custom", "guidance": profiles.CUSTOM_NOTE,
+             "custom": {"purpose": "Custom work", "routine_tasks": ["Task"],
+                        "ask_before": ["Action"]}},
+        )
+        for profile in non_dev_profiles:
+            for label, cfg in (("hosted", self.cfg), ("cloudflare", cf_cfg), ("clef", clef_cfg)):
+                with self.subTest(profile=profile["name"], provider=label):
+                    body = build_request(payload, cfg, profile)
+                    core = body["input"] if cfg["provider"] == "cloudflare" else body
+                    instructions = core["questions"]["verdict"]["instructions"]
+                    self.assertTrue(instructions.startswith(profiles.SECURITY))
+                    self.assertNotIn(profiles.WORKFLOW, instructions)
+
 
 class EvaluateJevPathTests(HomeTestCase):
     def setUp(self):
