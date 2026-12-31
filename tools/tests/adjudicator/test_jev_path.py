@@ -6,7 +6,7 @@ import urllib.error
 from unittest.mock import patch
 
 from helpers import HomeTestCase
-from adjudicator import build_request, evaluate, load_config, real_post
+from adjudicator import build_request, evaluate, evaluate_native, load_config, real_post
 import profiles
 
 
@@ -90,6 +90,38 @@ class EvaluateJevPathTests(HomeTestCase):
         super().setUp()
         self.cfg = load_config(env={"AGENT_STACK_JEV_URL": "https://jev.example/api/v1/decide",
                                     "JEV_API_KEY": "jv_live_test"}, home=self.home)
+
+    def test_omp_task_guidance_and_verdicts(self):
+        payload = {"tool_name": "task", "tool_input": {
+            "tasks": [{"task": "Inspect the project"},
+                      {"task": "Deploy to production"}],
+            "context": "Shared project context"}}
+        cases = [("allowed", 0.99, "allow", False),
+                 ("allowed", 0.1, "ask", False),
+                 ("human_ask", 0.99, "ask", True),
+                 ("rejected", 0.99, "deny", False)]
+        for choice, confidence, expected, eligible in cases:
+            with self.subTest(choice=choice, confidence=confidence):
+                bodies = []
+                def post(body, cfg):
+                    bodies.append(body)
+                    return {"type": "choice", "choice": choice, "confidence": confidence}
+                decision, _, consent = evaluate_native(
+                    payload, self.cfg, post, harness="omp", home=self.home)
+                self.assertEqual((decision, consent), (expected, eligible))
+                self.assertEqual(len(bodies), 1)
+                state = bodies[0]["state"]
+                self.assertEqual(state["tool"], "task")
+                self.assertEqual(json.loads(state["input"]), payload["tool_input"])
+                guidance = bodies[0]["questions"]["verdict"]["instructions"]
+                self.assertTrue(guidance.startswith(profiles.SECURITY))
+                for phrase in ("OMP native task", "tasks", "context", "every child task",
+                               "read-only investigation", "bounded implementation",
+                               "mixed batches", "material scope", "secrets", "deployment",
+                               "publishing", "permission changes", "destruction",
+                               "solutionSpace", "asserted consent"):
+                    self.assertIn(phrase.lower(), guidance.lower())
+        self.assertIn(profiles.DELEGATION, profiles.AUTONOMOUS)
 
     def test_allowed_maps_to_allow(self):
         payload = {"tool_name": "Write", "tool_input": {}}
