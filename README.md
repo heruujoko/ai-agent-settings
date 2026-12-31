@@ -223,7 +223,7 @@ All environment variables use the `AGENT_STACK_*` prefix:
 - `AGENT_STACK_MODEL`, `AGENT_STACK_TIMEOUT`, `AGENT_STACK_MIN_CONFIDENCE`
 - `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (when `AGENT_STACK_PROVIDER=cloudflare`)
 
-Cloudflare adjudicator requests go through the default AI Gateway and may be logged there, including commands and tool input.
+Cloudflare adjudicator requests go through the default AI Gateway and may be logged there, including commands and tool input. When a Clef request receives HTTP 429, the hook tries `typesafe/jev` through the same Cloudflare account and gateway. A local per-harness cooldown skips Clef temporarily; an expired cooldown permits one recovery probe. If the fallback fails or its verdict is unusable, normal manual approval applies. Two sequential requests can approach or exceed an outer hook deadline; the configured request timeout is unchanged.
 
 Use `./tools/stack doctor` to verify the provider contract and harness setup.
 

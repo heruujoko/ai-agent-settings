@@ -14,10 +14,12 @@ import os
 import re
 import sys
 import urllib.request
+import urllib.error
 
 # Import profiles from the same directory
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import profiles
+import clef_circuit
 
 CHOICE_MAP = {"allowed": "allow", "rejected": "deny", "human_ask": "ask"}
 MAX_INPUT_BYTES = 8192
@@ -286,6 +288,57 @@ def changes_hook_switch(payload):
     return isinstance(command, str) and bool(re.search(r"(?:^|[/\s])toggle\.py(?:[\s'\"]|$).*?\b(?:on|off)\b", command))
 
 
+def post_clef(body, cfg, post, home, harness):
+    """Route Clef requests and retry only a transport 429 with jev."""
+    circuit = None
+    route = "clef"
+    try:
+        circuit = clef_circuit.Circuit(cfg, home, harness)
+        route = circuit.route()
+    except (OSError, ValueError, TypeError):
+        if circuit:
+            circuit.close()
+        circuit = None
+    fallback = "open circuit" if route == "open" else None
+    try:
+        if not fallback:
+            throttled = False
+            try:
+                answer = post(body, cfg)
+            except urllib.error.HTTPError as exc:
+                if exc.code != 429:
+                    raise
+                throttled = True
+                fallback = "Clef 429"
+                try:
+                    if circuit:
+                        circuit.throttle(clef_circuit.retry_delay(exc.headers))
+                except (OSError, ValueError, TypeError):
+                    pass
+                finally:
+                    exc.close()
+            finally:
+                if circuit and not throttled:
+                    try:
+                        circuit.recovered()
+                    except (OSError, ValueError, TypeError):
+                        pass
+            if not fallback:
+                return answer, None
+        fallback_cfg = dict(cfg, model=MODEL_ALIASES["jev"])
+        fallback_body = dict(body, model=MODEL_ALIASES["jev"])
+        try:
+            return post(fallback_body, fallback_cfg), fallback
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            return None, fallback
+        except (ValueError, OSError, KeyError, TypeError):
+            return None, fallback
+    finally:
+        if circuit:
+            circuit.close()
+
+
 def evaluate_native(payload, cfg, post, profile=None, harness="claude", home=None,
                     autonomous=False):
     """Return decision, reason, and whether explicit native consent may resolve an ask."""
@@ -311,18 +364,25 @@ def evaluate_native(payload, cfg, post, profile=None, harness="claude", home=Non
         return "ask", "tool input exceeds agent-stack budget", False
     if not cfg["api_key"]:
         return "ask", cfg.get("key_hint") or "provider API key not set", False
-    answer = post(build_request(payload, cfg, profile=profile, harness=harness, home=home,
-                                autonomous=autonomous), cfg)
+    body = build_request(payload, cfg, profile=profile, harness=harness, home=home,
+                         autonomous=autonomous)
+    eligible_clef = (cfg["provider"] == "cloudflare" and
+                     cfg["model"] in {v for k, v in MODEL_ALIASES.items() if k != "jev"})
+    if eligible_clef:
+        answer, fallback = post_clef(body, cfg, post, home, harness)
+    else:
+        answer, fallback = post(body, cfg), None
     decision = map_answer(answer, cfg["min_confidence"])
     if decision is None:
-        return "ask", "unusable jev answer", False
+        return "ask", "unusable jev answer" + (f" ({fallback})" if fallback else ""), False
     choice = answer.get("choice")
     confidence = answer.get("confidence")
     eligible = (choice == "human_ask" and type(confidence) in (int, float)
                 and math.isfinite(confidence) and cfg["min_confidence"] <= confidence <= 1)
-    family = "clef" if cfg["model"].split("/")[-1].startswith("clef") else "jev"
+    family = "jev" if fallback else ("clef" if cfg["model"].split("/")[-1].startswith("clef") else "jev")
     marker = "[l3] " if autonomous else ""
-    return decision, f"{marker}{family}: {choice} (confidence {confidence})", eligible
+    suffix = f" ({fallback})" if fallback else ""
+    return decision, f"{marker}{family}: {choice} (confidence {confidence}){suffix}", eligible
 
 
 def evaluate(payload, cfg, post, profile=None, harness="claude", home=None, autonomous=False):
@@ -421,7 +481,13 @@ def main():
 
         def post_permission(payload, config):
             nonlocal posted
-            core = payload["input"] if config["provider"] == "cloudflare" else payload
+            payload = dict(payload)
+            core = dict(payload["input"]) if config["provider"] == "cloudflare" else payload
+            if config["provider"] == "cloudflare":
+                payload["input"] = core
+            core["state"] = dict(core["state"])
+            core["questions"] = dict(core["questions"])
+            core["questions"]["verdict"] = dict(core["questions"]["verdict"])
             core["state"]["hook_event"] = "PermissionRequest"
             core["state"]["approval_scope"] = "unknown"
             core["state"]["permission_mode"] = normalized.get("permission_mode")
@@ -444,6 +510,11 @@ def main():
         if mode == "codex-permission" and decision == "allow":
             decision = "ask"
         emit(decision, reason, eligible, mode=mode)
+    except urllib.error.HTTPError as exc:
+        try:
+            emit("ask", f"agent-stack unavailable: HTTP {exc.code}", mode=mode)
+        finally:
+            exc.close()
     except (ValueError, OSError, KeyError, TypeError) as exc:
         # Known config/provider/transport errors should force a human prompt.
         emit("ask", f"agent-stack unavailable: {type(exc).__name__}: {safe_error_message(exc)}", mode=mode)
