@@ -8,11 +8,69 @@ import unittest
 GUARD = Path(__file__).resolve().parents[2] / 'hooks' / 'visual-verify-guard.py'
 
 class VisualGuardTest(unittest.TestCase):
-    def call(self, harness, payload, home):
+    def call(self, harness, payload, home, extra_env=None):
         if harness == 'agy' and isinstance(payload, dict):
             payload = dict(payload)
             payload['toolCall'] = {'name': payload.pop('tool_name'), 'args': payload.pop('tool_input')}
-        return subprocess.run(['python3', '-I', str(GUARD), '--' + harness], input=payload if isinstance(payload, str) else json.dumps(payload), text=True, capture_output=True, env={**os.environ, 'HOME': str(home)})
+        env = {k: v for k, v in os.environ.items() if not k.startswith('AGENT_STACK_DELEGATE_')}
+        return subprocess.run(['python3', '-I', str(GUARD), '--' + harness], input=payload if isinstance(payload, str) else json.dumps(payload), text=True, capture_output=True, env={**env, 'HOME': str(home), **(extra_env or {})})
+
+    def test_scoped_authorization_and_agy_subagents(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            config = home / '.gemini/agent-stack/delegation.json'
+            config.parent.mkdir(parents=True)
+            config.write_text(json.dumps({'roles': {'verifier': [
+                {'harness': h, 'model': m} for h, m in [('codex', 'gpt-6.1-terra'), ('codex', 'gpt-6-luna'), ('agy', 'cheap'), ('claude', 'haiku'), ('omp', 'cheap')]]}}))
+            other = home / '.codex/agent-stack/delegation.json'
+            other.parent.mkdir(parents=True)
+            other.write_text(json.dumps({'roles': {'verifier': [{'harness': 'codex', 'model': 'gpt-6-luna'}]}}))
+            def check(harness, model, allowed, env=None, **extra):
+                payload = {'tool_name': 'Bash', 'tool_input': {'command': 'adb screencap'}, ('modelName' if harness == 'agy' else 'model'): model, **extra}
+                result = self.call(harness, payload, home, env)
+                denied = result.returncode == 2 or 'deny' in result.stdout or 'block' in result.stdout
+                self.assertEqual(denied, not allowed, (harness, model, env, extra, result))
+            for h, m in [('agy', 'cheap'), ('codex', 'gpt-6.1-terra'), ('codex', 'gpt-6-luna'), ('claude', 'claude-haiku-5'), ('omp', 'cheap')]:
+                env = {'AGENT_STACK_DELEGATE_ORCHESTRATOR': 'agy', 'AGENT_STACK_DELEGATE_ROLE': 'verifier', 'AGENT_STACK_DELEGATE_TARGET': h + ':' + ('haiku' if h == 'claude' else m)}
+                check(h, m, True, env)
+                for role in ('implementer', 'ops'):
+                    check(h, m, False, {**env, 'AGENT_STACK_DELEGATE_ROLE': role})
+                check(h, m, False, {**env, 'AGENT_STACK_DELEGATE_TARGET': 'wrong:model'})
+                check(h, m, False, {**env, 'AGENT_STACK_DELEGATE_TARGET': h + ':wrong'})
+                check(h, m, False, {**env, 'AGENT_STACK_DELEGATE_TARGET': 'malformed'})
+                check(h, m, False, {**env, 'AGENT_STACK_DELEGATE_ORCHESTRATOR': ''})
+            for h in ('codex', 'claude', 'omp'):
+                check(h, 'expensive-main-model', False)
+            check('agy', 'cheap', False, conversationId='root', rootConversationId='root')
+            check('agy', 'cheap', False, agentName='code-executor')
+            check('agy', 'anything', True, agentName='visual-verifier')
+            check('agy', 'anything', True, subagentDescriptor={'typeName': 'agent-stack:visual-verifier'})
+            check('agy', 'cheap', False, conversationId='../child', rootConversationId='root')
+            check('agy', 'cheap', False, conversationId='unknown', rootConversationId='root')
+            subdir = home / 'brain/root/.system_generated/subagents'
+            subdir.mkdir(parents=True)
+            metadata = subdir / 'child.json'
+            for name, allowed in [('code-executor', False), ('visual-verifier', True)]:
+                metadata.write_text(json.dumps({'conversationId': 'child', 'subagentDescriptor': {'typeName': name}}))
+                check('agy', 'cheap', allowed, conversationId='child', rootConversationId='root', artifactDirectoryPath=str(home / 'brain/child'))
+                check('agy', 'cheap', allowed, conversationId='child', rootConversationId='root', transcriptPath=str(home / 'brain/child/transcript.json'))
+            metadata.unlink()
+            metadata.symlink_to(home / 'outside.json')
+            check('agy', 'cheap', False, conversationId='child', rootConversationId='root', artifactDirectoryPath=str(home / 'brain/child'))
+
+    def test_symlinked_verifier_config_is_denied(self):
+        for component in ('.codex', 'agent-stack', 'delegation.json'):
+            with self.subTest(component=component), tempfile.TemporaryDirectory() as tmp:
+                home = Path(tmp)
+                config = home / '.codex/agent-stack/delegation.json'
+                config.parent.mkdir(parents=True)
+                config.write_text(json.dumps({'roles': {'verifier': [{'model': 'cheap'}]}}))
+                path = home / '.codex' if component == '.codex' else config.parent if component == 'agent-stack' else config
+                moved = path.with_name(path.name + '-real')
+                path.rename(moved)
+                path.symlink_to(moved)
+                result = self.call('codex', {'tool_name': 'Bash', 'tool_input': {'command': 'adb screencap'}, 'model': 'cheap'}, home)
+                self.assertEqual(result.returncode, 2)
 
     def test_all_harnesses(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -72,6 +130,11 @@ class PackagingTest(unittest.TestCase):
             self.assertIn('--claude', json.dumps(claude_hooks))
             agy_hooks = json.loads((out / 'agy' / 'hooks.json').read_text())
             self.assertIn('--agy', json.dumps(agy_hooks))
+            stack['install_agy'](out, home, binary)
+            verifier = (home / '.gemini/config/agents/visual-verifier.md').read_text()
+            self.assertNotIn('model: haiku', verifier)
+            for term in ('subagent: true', 'mainAgent: false', 'run_command'):
+                self.assertIn(term, verifier)
             self.assertIn('visual-verify-guard.py', (out / 'omp' / 'extensions' / 'visual-verify-guard.ts').read_text())
             hooks = home / '.codex' / 'hooks.json'; hooks.parent.mkdir()
             user = {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'my-hook'}]}

@@ -85,6 +85,21 @@ type gitSnapshot struct {
 	status string
 }
 
+func delegationEnv(baseEnv map[string]string, orchestrator, role string, c Candidate) []string {
+	env := make(map[string]string, len(baseEnv)+3)
+	for k, v := range baseEnv {
+		env[k] = v
+	}
+	env["AGENT_STACK_DELEGATE_ORCHESTRATOR"] = strings.ToLower(strings.TrimSpace(orchestrator))
+	env["AGENT_STACK_DELEGATE_ROLE"] = strings.ToLower(strings.TrimSpace(role))
+	env["AGENT_STACK_DELEGATE_TARGET"] = c.TargetID()
+	result := make([]string, 0, len(env))
+	for k, v := range env {
+		result = append(result, k+"="+v)
+	}
+	return result
+}
+
 func isReadOnlyRole(role string) bool {
 	switch strings.ToLower(strings.TrimSpace(role)) {
 	case "reviewer", "researcher", "planner":
@@ -564,13 +579,7 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 			cancel()
 			return RunResult{}, err
 		}
-		if opts.Env != nil {
-			cmdEnv := make([]string, 0, len(opts.Env))
-			for k, v := range opts.Env {
-				cmdEnv = append(cmdEnv, k+"="+v)
-			}
-			cmd.Env = cmdEnv
-		}
+		cmd.Env = delegationEnv(env, opts.Orchestrator, opts.Role, chosen.Candidate)
 
 		rawOut, execErr := cmd.CombinedOutput()
 		cancel()
