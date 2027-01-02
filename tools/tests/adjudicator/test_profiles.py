@@ -49,6 +49,10 @@ class BuiltinTests(unittest.TestCase):
         self.assertIn(profiles.WORKFLOW, profiles.BUILTIN["developer"])
         self.assertNotIn(profiles.WORKFLOW, profiles.BUILTIN["office-design"])
         self.assertNotIn(profiles.WORKFLOW, profiles.BUILTIN["browsing"])
+        for phrase in ('adb screencap', 'xcrun simctl io screenshot', '.agi/verification/', 'visual-verifier', 'agent-stack-delegate --role verifier'):
+            self.assertIn(phrase, profiles.BUILTIN['developer'])
+            self.assertNotIn(phrase, profiles.BUILTIN['office-design'])
+            self.assertNotIn(phrase, profiles.BUILTIN['browsing'])
         workflow = profiles.WORKFLOW.lower()
         for phrase in (
             "agent-stack-delegate (route/run/status/reset)",
