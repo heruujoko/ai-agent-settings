@@ -328,6 +328,11 @@ def install_agy(out_dir: Path, home: Path, delegate_bin: Path | None = None) -> 
     copy_tree_clean(bundle, plugin_dst)
 
     install_managed_files(REPO_ROOT / "agents", home / ".gemini" / "config" / "agents")
+    verifier = home / ".gemini" / "config" / "agents" / "visual-verifier.md"
+    verifier.write_text(verifier.read_text().replace(
+        "model: haiku\n",
+        "subagent: true\nmainAgent: false\ntools: [read_file, edit_file, write_file, run_command, manage_task, search_web]\n",
+    ))
     copy_if_missing(REPO_ROOT / "AGENTS.md", home / ".gemini" / "GEMINI.md")
     install_delegate_binary(bundle, home, "agy")
     print(f"installed agy -> {plugin_dst}")

@@ -9,6 +9,70 @@ import sys
 REASON = 'Screenshot work runs only on the visual verifier. Dispatch it (agent "visual-verifier" or agent-stack-delegate --role verifier). Do not retry unchanged or disable this guard.'
 CAPTURE = re.compile(r'(?:^|[;&|(]\s*|\n\s*)(?:\S*/)?(?:adb\b[^;&|\n]*\bscreencap\b|screencapture\b|android-emulator\.sh\s+screenshot\b|xcrun\s+simctl\s+io\s+\S+\s+screenshot\b)', re.I)
 EVIDENCE = re.compile(r'(?:^|/)\.agi/verification/evidence/.*\.(?:png|jpe?g|webp|gif)$', re.I)
+HARNESS_DIRS = {'agy': '.gemini', 'claude': '.claude', 'codex': '.codex', 'omp': '.omp'}
+VERIFIER_AGENTS = {'visual-verifier', 'agent-stack:visual-verifier'}
+SAFE_ID = re.compile(r'^[A-Za-z0-9_-]+$')
+
+
+def model_matches(harness, actual, configured):
+    if not isinstance(actual, str) or not actual or not isinstance(configured, str) or not configured:
+        return False
+    return actual == configured or (harness == 'claude' and ((configured == 'haiku' and actual.startswith('claude-haiku')) or actual.startswith(configured + '-')))
+
+
+def load_verifier_candidates(home, orchestrator):
+    directory = home / HARNESS_DIRS[orchestrator]
+    stack = directory / 'agent-stack'
+    config = stack / 'delegation.json'
+    if any(path.is_symlink() for path in (directory, stack, config)):
+        raise ValueError('symlink in verifier configuration path')
+    with config.open() as f:
+        candidates = json.load(f)['roles']['verifier']
+    if not isinstance(candidates, list) or not candidates or not all(isinstance(c, dict) for c in candidates):
+        raise ValueError('invalid verifier candidates')
+    return candidates
+
+
+def matches_verifier_config(harness, model, home, orchestrator):
+    return any(c.get('harness') in (None, harness) and model_matches(harness, model, c.get('model')) for c in load_verifier_candidates(home, orchestrator))
+
+
+def resolve_agy_subagent_type(payload):
+    desc = payload.get('subagentDescriptor')
+    if isinstance(desc, dict) and isinstance(desc.get('typeName'), str) and desc['typeName'].strip():
+        return desc['typeName'].strip()
+    for key in ('agentName', 'subagentType', 'agentType', 'agent_name', 'subagent_type', 'agent_type'):
+        if isinstance(payload.get(key), str) and payload[key].strip():
+            return payload[key].strip()
+    conv_id, root_id = payload.get('conversationId'), payload.get('rootConversationId')
+    if isinstance(conv_id, str) and conv_id and isinstance(root_id, str) and root_id:
+        if conv_id == root_id:
+            return '__main__'
+        if not SAFE_ID.fullmatch(conv_id) or not SAFE_ID.fullmatch(root_id):
+            return '__non_verifier__'
+        brain_dir = None
+        artifact = payload.get('artifactDirectoryPath')
+        transcript = payload.get('transcriptPath')
+        if isinstance(artifact, str) and Path(artifact).name == conv_id:
+            brain_dir = Path(artifact).parent
+        elif isinstance(transcript, str):
+            brain_dir = next((parent.parent for parent in Path(transcript).parents if parent.name == conv_id), None)
+        if brain_dir is not None:
+            root = brain_dir / root_id
+            system = root / '.system_generated'
+            sub = system / 'subagents'
+            meta = sub / f'{conv_id}.json'
+            if any(path.is_symlink() for path in (root, system, sub, meta)):
+                raise ValueError('symlink in subagent metadata path')
+            if meta.is_file():
+                with meta.open() as f:
+                    data = json.load(f)
+                if isinstance(data, dict) and data.get('conversationId') == conv_id and isinstance(data.get('subagentDescriptor'), dict):
+                    name = data['subagentDescriptor'].get('typeName')
+                    if isinstance(name, str) and name.strip():
+                        return name.strip()
+        return '__non_verifier__'
+    return None
 
 
 def is_visual(tool, args, cwd=''):
@@ -66,13 +130,32 @@ def main():
         if not is_visual(tool, args, payload.get('cwd') or ''):
             return 0
         model = payload.get('modelName' if harness == 'agy' else 'model')
+        subagent_type = resolve_agy_subagent_type(payload) if harness == 'agy' else None
+        if subagent_type in VERIFIER_AGENTS:
+            return 0
+        if subagent_type is not None and subagent_type != '__main__':
+            return deny(harness)
+        delegate_role = os.environ.get('AGENT_STACK_DELEGATE_ROLE', '').strip().lower()
+        if delegate_role:
+            if delegate_role != 'verifier':
+                return deny(harness)
+            orch = os.environ.get('AGENT_STACK_DELEGATE_ORCHESTRATOR', '').strip().lower()
+            if orch not in HARNESS_DIRS:
+                return deny(harness)
+            target = os.environ.get('AGENT_STACK_DELEGATE_TARGET', '').strip()
+            if target:
+                if ':' not in target:
+                    return deny(harness)
+                target_harness, target_model = target.split(':', 1)
+                if target_harness != harness or not model_matches(harness, model, target_model):
+                    return deny(harness)
+            return 0 if matches_verifier_config(harness, model, Path.home(), orch) else deny(harness)
+        if harness == 'agy' and subagent_type == '__main__':
+            return deny(harness)
         if harness == 'claude':
             allowed = isinstance(model, str) and model.startswith('claude-haiku')
         else:
-            directory = {'agy': '.gemini', 'codex': '.codex', 'omp': '.omp'}[harness]
-            with (Path.home() / directory / 'agent-stack' / 'delegation.json').open() as f:
-                configured = json.load(f)['roles']['verifier'][0]['model']
-            allowed = isinstance(model, str) and bool(model) and model == configured
+            allowed = matches_verifier_config(harness, model, Path.home(), harness)
         if not allowed:
             return deny(harness)
         return 0

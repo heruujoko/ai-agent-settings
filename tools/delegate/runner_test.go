@@ -50,6 +50,31 @@ func testEnv() map[string]string {
 	return env
 }
 
+func TestRunnerDelegationEnvironment(t *testing.T) {
+	for _, harness := range []string{"agy", "codex", "claude", "omp"} {
+		for _, role := range []string{"verifier", "implementer"} {
+			t.Run(harness+"/"+role, func(t *testing.T) {
+				home, bin, cwd := t.TempDir(), t.TempDir(), t.TempDir()
+				t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+				writeFakeCLI(t, bin, harness, `printf '%s|%s|%s' "$AGENT_STACK_DELEGATE_ORCHESTRATOR" "$AGENT_STACK_DELEGATE_ROLE" "$AGENT_STACK_DELEGATE_TARGET"`)
+				setupDelegationConfig(t, home, "agy", `{"roles":{"`+role+`":[{"harness":"`+harness+`","model":"test-model"}]}}`)
+				env := testEnv()
+				env["AGENT_STACK_DELEGATE_ROLE"] = "verifier"
+				env["AGENT_STACK_DELEGATE_ORCHESTRATOR"] = "stale"
+				env["AGENT_STACK_DELEGATE_TARGET"] = "stale"
+				res, err := Run(context.Background(), RunOptions{Orchestrator: "agy", Role: role, Handoff: filepath.Join(t.TempDir(), "handoff"), Cwd: cwd, Home: home, Env: env})
+				if err != nil || res.Status != "success" {
+					t.Fatalf("Run: %+v %v", res, err)
+				}
+				out, err := os.ReadFile(res.OutputFile)
+				if err != nil || string(out) != "agy|"+role+"|"+harness+":test-model" {
+					t.Fatalf("environment = %q, %v", out, err)
+				}
+			})
+		}
+	}
+}
+
 func initTempGitRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
